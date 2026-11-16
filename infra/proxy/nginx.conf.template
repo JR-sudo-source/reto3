@@ -1,0 +1,27 @@
+# Plantilla: copiar a /etc/nginx/sites-available/ y ajustar hostnames y rutas de certificados.
+ssl_protocols TLSv1.2 TLSv1.3;
+server_tokens off;
+
+server {
+  listen 80;
+  server_name sso.lab.local banca.lab.local calidad.lab.local;
+  return 301 https://$host$request_uri;
+}
+
+server {
+  listen 443 ssl;
+  server_name banca.lab.local;
+  ssl_certificate     /etc/ssl/lab/banca.crt;
+  ssl_certificate_key /etc/ssl/lab/banca.key;
+  add_header Strict-Transport-Security "max-age=31536000" always;
+  add_header X-Content-Type-Options nosniff always;
+  add_header X-Frame-Options DENY always;
+  location / {
+    proxy_pass http://127.0.0.1:8000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header X-Forwarded-For $remote_addr;
+  }
+}
+
+# TODO: server blocks para sso.lab.local (Keycloak, 127.0.0.1:8080) y calidad.lab.local (PHP-FPM/WordPress).

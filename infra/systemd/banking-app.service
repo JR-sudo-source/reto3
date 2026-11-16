@@ -1,0 +1,24 @@
+[Unit]
+Description=Banca MKD Fintech (FastAPI)
+After=network-online.target keycloak.service
+Wants=network-online.target
+
+[Service]
+User=bankapp
+Group=bankapp
+WorkingDirectory=/opt/banking-app
+# Secretos fuera del repo: root:bankapp, modo 0640
+EnvironmentFile=/etc/banking-app/banking-app.env
+ExecStart=/opt/banking-app/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+Restart=on-failure
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/log/banking-app
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

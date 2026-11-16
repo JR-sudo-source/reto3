@@ -1,0 +1,9 @@
+# Estructura base. Ajusta el DN a tu dominio. Las contraseñas de usuarios de
+# prueba NO van aquí: cárgalas con un script que las lea de variables.
+dn: ou=people,dc=dee-aed,dc=lab
+objectClass: organizationalUnit
+ou: people
+
+dn: ou=groups,dc=dee-aed,dc=lab
+objectClass: organizationalUnit
+ou: groups
