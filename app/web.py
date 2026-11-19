@@ -1,0 +1,38 @@
+from datetime import datetime
+from pathlib import Path
+
+from fastapi import Request
+from fastapi.templating import Jinja2Templates
+
+from .security.rbac import get_sess
+
+templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))  # autoescape activado
+
+
+def now_str() -> str:
+    return datetime.now().astimezone().strftime("%d/%m/%Y %H:%M:%S %Z")
+
+
+def flash(sess, kind: str, message: str) -> None:
+    sess.data["flash"] = {"kind": kind, "text": message}
+    sess.save()
+
+
+def render(request: Request, name: str, sess=None, status: int = 200, active: str | None = None, **ctx):
+    s = request.app.state.settings
+    base = {"user": None, "can_manage": False, "csrf": "", "flash": None, "active": active}
+    if sess is not None:
+        d = sess.data
+        base.update(user=d.get("user"), can_manage=s.role_gestion in d.get("roles", []), csrf=d.get("csrf", ""))
+        pending = d.pop("flash", None)
+        if pending:
+            sess.save()
+            base["flash"] = pending
+    base.update(ctx)
+    return templates.TemplateResponse(request, name, base, status_code=status)
+
+
+def error_page(request: Request, status: int, title: str, message: str, *, retry: bool = False, login: bool = False):
+    retry_url = request.url.path + (f"?{request.url.query}" if request.url.query else "")
+    return render(request, "page.html", get_sess(request), status=status, title=title, message=message,
+                  retry=retry and request.method == "GET", retry_url=retry_url, login=login)

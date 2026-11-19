@@ -1,27 +1,104 @@
-# DEE-AED · Reto 3 — Identidad centralizada y seguridad de aplicaciones
+# Banca DEE: aplicación de gestión financiera (MKD Fintech)
 
-Dos aplicaciones independientes (QualityHub y Banca MKD Fintech) con SSO
-mediante Keycloak + LDAP, autorización por roles y revisión de seguridad OWASP.
+Aplicación web en **Python / FastAPI** con SSO por **Keycloak (OIDC + PKCE)**, roles `consulta` y `gestion`
+y cliente propio de la API de **MKD Fintech**. Sin Docker: entorno virtual + (opcional) systemd y nginx.
 
-## Estructura
-| Carpeta | Contenido |
+## Arquitectura y flujos
+```
+Navegador --HTTPS--> [nginx/uvicorn TLS] --> App FastAPI --HTTPS--> MKD Fintech (credenciales del grupo)
+                                   |-- OIDC (HTTPS) --> Keycloak --LDAPS--> OpenLDAP
+```
+- **Sesión en servidor** (SQLite): la cookie solo lleva un ID aleatorio (`__Host-banca_sid`, Secure, HttpOnly, SameSite=Lax).
+  Tokens y datos de usuario nunca llegan al navegador. Caducidad por inactividad (15 min) y absoluta (8 h).
+- **Login**: `/auth/login` genera state + nonce + PKCE S256 y redirige a Keycloak. `/auth/callback` valida el state,
+  intercambia el código y valida el ID token (firma JWKS RS/PS/ES256, `iss`, `aud`, `azp`, `exp`, `nonce`).
+  Se rota el ID de sesión al autenticarse.
+- **Roles**: se leen de `resource_access.<client_id>.roles` (ID token y access token validado). Sin rol válido = acceso denegado.
+- **Autorización**: cada ruta llama a `view_access` (consulta o gestión) o `manage_access` (solo gestión) en el servidor.
+  Los POST exigen además token CSRF por sesión y comprobación de `Origin`.
+- **MKD Fintech**: `POST /auth/token` con las credenciales del grupo (solo en el servidor), token en memoria y
+  renovación ante 401. El navegador no elige credenciales ni ámbito; las tarjetas sobre las que se opera deben aparecer
+  en el listado del grupo. El JWT de Keycloak **no** se usa como credencial de MKD.
+- **Logout**: `POST /auth/logout` destruye la sesión local y redirige a `end_session_endpoint` de Keycloak
+  (SSO global). La aplicación de calidad mantiene su sesión local hasta cerrarla o caducar, salvo que se configure
+  back-channel logout en Keycloak (ver abajo).
+
+## Instalación (Debian/Ubuntu)
+```bash
+sudo apt install python3 python3-venv openssl
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env && chmod 600 .env     # rellenar valores (ver abajo)
+./scripts/gen_certs.sh banca.lab.local auth.lab.local   # solo laboratorio; distribuir certs/ca.crt
+TLS_CERT=certs/server.crt TLS_KEY=certs/server.key HOST=0.0.0.0 PORT=443 ./scripts/run.sh
+```
+Alternativa recomendada: app en `127.0.0.1:8443` y nginx delante (`deploy/nginx-banca.conf`) + `deploy/banca.service`
+(ejecutar con un usuario sin privilegios). Con proxy usa `BEHIND_PROXY=127.0.0.1`.
+
+## Configuración (variables de entorno / .env, sin valores en el repositorio)
+| Variable | Descripción |
 |---|---|
-| `docs/` | Arquitectura, riesgos, decisiones, guía de despliegue, OWASP, matriz de pruebas |
-| `infra/` | LDAP, Keycloak (realm), nginx, unidades systemd y certificados |
-| `qualityhub/` | Hardening y plugin propio de autorización/trazabilidad de WordPress |
-| `banking-app/` | App bancaria (FastAPI): OIDC+PKCE, cliente MKD Fintech, roles |
-| `scripts/` | Verificación de integridad, certificados, utilidades |
-| `tests/` | Pruebas de seguridad y E2E |
-| `evidencias/` | Capturas, salidas de herramientas y logs por apartado |
+| `APP_BASE_URL` | URL pública de esta app, p. ej. `https://banca.lab.local` |
+| `OIDC_ISSUER` | `https://auth.lab.local/realms/<realm>` (idéntico al `iss` de los tokens) |
+| `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | Cliente `banca` de Keycloak |
+| `ROLE_CONSULTA` / `ROLE_GESTION` | Nombres de los roles de cliente (`consulta`, `gestion`) |
+| `MKD_BASE_URL` | `https://banco.passerlabs.com/api/v1` |
+| `MKD_CLIENT_ID` / `MKD_CLIENT_SECRET` | Credenciales del grupo |
+| `MKD_WEBHOOK_SECRET` | Reservado: esta versión no recibe webhooks |
+| `MKD_BLOCK_PATH` | Ruta de bloqueo si la API la ofrece, p. ej. `/cards/{id}/block`. Vacío = no disponible |
+| `CA_BUNDLE` | CA de laboratorio (PEM) para validar certificados; nunca se desactiva la validación |
+| `COOKIE_SECURE` | `true` en cualquier entorno con HTTPS (por defecto) |
 
-## Reglas del repositorio
-- **Nunca** se suben secretos (`.env`, claves, `wp-config.php`, `admin.txt`).
-- El zip original de QualityHub contiene credenciales: se conserva fuera del repo.
-- Cada hallazgo o medida va a `docs/` con su evidencia enlazada en `evidencias/`.
+**Sustituir secretos si se filtran**: 1) regenerar el secreto en MKD Fintech y/o en Keycloak (Clients > banca > Credentials > Regenerate);
+2) actualizar `.env`; 3) `systemctl restart banca`; 4) revisar `logs/audit.log` y el historial git; 5) invalidar sesiones
+(`rm data/sessions.sqlite3`).
 
-## Despliegue (Debian, sin contenedores)
-1. `./scripts/gen-certs.sh` (CA de laboratorio).
-2. `./scripts/install-debian.sh` (nginx, OpenLDAP, Java, Python, MariaDB, PHP-FPM).
-3. Crear `/etc/banking-app/banking-app.env` a partir de `.env.example` (root:bankapp, 0640).
-4. `./scripts/deploy-banking-app.sh`.
-5. Ver `docs/04-guia-despliegue.md`.
+## Configuración necesaria en Keycloak (cliente `banca`)
+1. Client authentication **ON**, Standard flow **ON**; Direct access grants, Implicit y Service accounts **OFF**.
+2. Advanced > *Proof Key for Code Exchange Code Challenge Method* = **S256**.
+3. Valid redirect URIs: `https://banca.lab.local/auth/callback`. Valid post logout redirect URIs: `https://banca.lab.local/logged-out`.
+   Web origins vacío. Sin comodines.
+4. Roles de cliente `consulta` y `gestion`. Asignarlos a **grupos** (mapeados desde LDAP), no a usuarios sueltos.
+   El rol `admin_tecnico` de Keycloak/servidor no debe incluir `consulta` ni `gestion` (separación de funciones).
+5. Client scopes > `banca-dedicated` > Add mapper > *User Client Role* (client id `banca`, **Add to ID token** y **Add to access token** activados).
+6. (Opcional, SSO entre apps) *Backchannel logout URL* en el cliente de calidad para cerrar su sesión al salir de banca.
+7. Keycloak > LDAP federation con **LDAPS** o StartTLS y validación de certificado (truststore con la CA).
+
+## Pruebas
+```bash
+pip install -r requirements-dev.txt && pytest -v       # autorización, CSRF, errores, cliente MKD, validación OIDC
+bandit -r app && pip-audit -r requirements.txt           # análisis estático y dependencias
+```
+Pruebas manuales exigidas (guardar captura y resultado de cada una):
+| Comprobación | Cómo |
+|---|---|
+| Sin sesión no se accede | Abrir `/cards` en ventana privada: 401 |
+| SSO entre apps | Login en banca, abrir QualityHub sin credenciales; cerrar sesión y repetir |
+| Perfil consulta no opera | Con usuario consulta: `curl -b cookie -X POST .../cards/<id>/revoke` da 403; no hay botones |
+| Gestión opera | Crear/revocar tarjeta virtual y desbloqueo; comprobar el cambio en MKD (Scalar o `GET /cards`) |
+| Lista vacía / fallo de conexión / operación rechazada | Filtro sin resultados; detener red o cambiar `MKD_BASE_URL`; crear 2.ª tarjeta PERMANENT (409) |
+| Otro ámbito | Probar un UUID de tarjeta ajeno: 404 |
+| HTTPS y certificados | `openssl s_client -connect banca.lab.local:443 -tls1_1` falla; `-tls1_2` correcto; `testssl.sh` |
+| Secretos fuera de repo/navegador/logs | `gitleaks detect`; DevTools > Application/Network; `grep -ri secret logs/` |
+| Revisión OWASP | ZAP baseline contra la app; completar la tabla siguiente |
+
+## Mapa OWASP (Top 10 2021 / API Security)
+| Riesgo | Medida en la app |
+|---|---|
+| A01 Control de acceso / API1, API5 | RBAC en servidor por ruta, comprobación de pertenencia al grupo, 404 en ids ajenos |
+| A02 Criptografía / A07 Autenticación | OIDC+PKCE, validación completa del token, sesión en servidor, cookies seguras, HTTPS/HSTS |
+| A03 Inyección / XSS | Jinja2 con autoescape, validación estricta con listas blancas, sin SQL dinámico (consultas parametrizadas) |
+| A04 Diseño inseguro | Confirmación previa, reconsulta del estado real, sin simular cambios, solo POST para operaciones |
+| A05 Configuración | CSP estricta sin JS, sin `/docs`, cabeceras de seguridad, `no-store`, errores genéricos |
+| A06 Componentes | `pip-audit` y versiones acotadas en `requirements.txt` |
+| A08/A09 Integridad y registro | `logs/audit.log` (accesos denegados y operaciones, sin datos sensibles, permisos 600) |
+| A10 SSRF | URLs de MKD y Keycloak fijas por configuración; el usuario no aporta destinos |
+| CSRF | Token por sesión + `Origin` + `SameSite=Lax` |
+
+## Supuestos a validar contra la API real
+- Nombres de campos de respuesta: se leen de forma tolerante (`schemas.py`); si no vienen se muestra "No disponible".
+- Cuerpo de `POST /cards/virtual` (`allowed_mcc` como lista): solo en `build_virtual_payload` (`schemas.py`).
+- **Bloqueo de tarjeta principal**: no figura en el test entregado. Configura `MKD_BLOCK_PATH` si existe; si no,
+  documenta la limitación. El desbloqueo es una *solicitud* (`unblock-requests`) y la app lo indica así.
+- No se implementan `authorize` ni `acknowledge` (no exigidos). No se reciben webhooks.
+- Rate limiting y bloqueo por intentos se delegan a Keycloak/proxy.

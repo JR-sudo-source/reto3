@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "_macros.html" import val, badge %}
+{% block title %}Tarjetas{% endblock %}
+{% block content %}
+<div class="head">
+  <h1>Tarjetas del grupo</h1>
+  <p class="meta">Actualizado el {{ fetched }}. <a href="/cards">Actualizar</a></p>
+  {% if can_manage %}<a class="btn primary" href="/virtual-cards/new">Crear tarjeta virtual</a>{% endif %}
+</div>
+{% if not cards %}
+<p class="empty">MKD Fintech no devuelve ninguna tarjeta para este grupo.</p>
+{% else %}
+<div class="scroll"><table>
+<thead><tr><th>Tipo</th><th>Referencia</th><th>Número</th><th>Estado</th><th>Uso</th><th>Límite</th><th>Caduca</th>{% if can_manage %}<th>Acciones</th>{% endif %}</tr></thead>
+<tbody>
+{% for c in cards %}
+<tr>
+  <td>{{ val(c.type) }}</td>
+  <td class="num">{{ c.id[:8] if c.id else '' }}</td>
+  <td class="num">{{ val(c.masked) }}</td>
+  <td>{{ badge(c.status) }}</td>
+  <td>{{ val(c.usage) }}</td>
+  <td class="num">{{ val(c.limit) }}</td>
+  <td>{{ val(c.expires) }}</td>
+  {% if can_manage %}<td class="row-actions">
+    {% if c.type == 'MAIN' %}
+      {% if block_enabled %}<a href="/cards/{{ c.id }}/block">Bloquear</a>{% endif %}
+      <a href="/cards/{{ c.id }}/unblock">Solicitar desbloqueo</a>
+    {% elif c.type == 'VIRTUAL' and c.status not in ('REVOKED','USED') %}
+      <a href="/cards/{{ c.id }}/revoke">Revocar</a>
+    {% endif %}
+  </td>{% endif %}
+</tr>
+{% endfor %}
+</tbody></table></div>
+{% endif %}
+{% endblock %}

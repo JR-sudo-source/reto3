@@ -1,0 +1,85 @@
+import hmac
+
+from fastapi import APIRouter, Depends, Form, Request
+from fastapi.responses import RedirectResponse
+
+from .. import audit
+from ..security.rbac import check_csrf, get_sess, view_access
+from ..web import error_page, render
+
+router = APIRouter()
+
+
+def _set_cookie(request: Request, resp, sid: str) -> None:
+    s = request.app.state.settings
+    resp.set_cookie(s.session_cookie, sid, httponly=True, secure=s.cookie_secure, samesite="lax", path="/")
+
+
+@router.get("/")
+async def index(request: Request):
+    sess = get_sess(request)
+    return RedirectResponse("/cards" if sess and "user" in sess.data else "/auth/login", 303)
+
+
+@router.get("/auth/login")
+async def login(request: Request):
+    url, saved = await request.app.state.oidc.start()
+    pre = request.app.state.store.create({"oidc": saved})  # sesión previa solo con state/nonce/PKCE
+    resp = RedirectResponse(url, 303)
+    _set_cookie(request, resp, pre.sid)
+    return resp
+
+
+@router.get("/auth/callback")
+async def callback(request: Request, code: str | None = None, state: str | None = None, error: str | None = None):
+    app = request.app.state
+    s = app.settings
+    pre = get_sess(request)
+    saved = (pre.data.get("oidc") if pre else None)
+    if pre:
+        app.store.delete(pre.sid)  # state de un solo uso
+    if error or not code or not state or not saved or not hmac.compare_digest(state.encode(), saved["state"].encode()):
+        audit.event("login", None, "oidc_callback", "invalid_state_or_error")
+        return error_page(request, 400, "No se pudo iniciar sesión", "El inicio de sesión no es válido o ha caducado.",
+                          login=True)
+    result = await app.oidc.finish(code, saved)
+    roles = sorted(result["roles"] & {s.role_consulta, s.role_gestion})
+    username = result["user"]["username"]
+    if not roles:
+        audit.event("access_denied", username, "login", "no_valid_role")
+        return error_page(request, 403, "Sin acceso",
+                          "Tu identidad es válida, pero no tienes ningún rol asignado para esta aplicación. "
+                          "Solicítalo al administrador de identidades.")
+    new = app.store.create({"user": result["user"], "roles": roles, "id_token": result["id_token"]})  # nuevo sid
+    audit.event("login", username, "oidc_callback", "ok", roles=roles)
+    resp = RedirectResponse("/cards", 303)
+    _set_cookie(request, resp, new.sid)
+    return resp
+
+
+@router.post("/auth/logout")
+async def logout(request: Request, csrf_token: str = Form(""), sess=Depends(view_access)):
+    check_csrf(request, sess, csrf_token)
+    app = request.app.state
+    id_token, username = sess.data.get("id_token"), sess.data["user"]["username"]
+    app.store.delete(sess.sid)
+    audit.event("logout", username, "logout", "ok")
+    try:
+        target = await app.oidc.logout_url(id_token) or "/logged-out"
+    except Exception:
+        target = "/logged-out"  # sesión local ya destruida aunque Keycloak no responda
+    resp = RedirectResponse(target, 303)
+    s = app.settings
+    resp.delete_cookie(s.session_cookie, path="/", secure=s.cookie_secure, httponly=True, samesite="lax")
+    return resp
+
+
+@router.get("/logged-out")
+async def logged_out(request: Request):
+    return render(request, "page.html", None, title="Sesión cerrada",
+                  message="Has cerrado sesión en la aplicación bancaria.", login=True)
+
+
+@router.get("/health")
+async def health():
+    return {"status": "ok"}

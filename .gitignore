@@ -1,28 +1,11 @@
-# Secretos y entorno
 .env
-*.env
-!.env.example
-secrets/
-*.key
 *.pem
-*.p12
-*.jks
-!infra/certs/README.md
-
-# Material original del reto (contiene credenciales: NO subir)
-qualityhub.zip
-*.sql
-admin.txt
-wp-config.php
-
-# Python
+*.key
+*.crt
+*.srl
+certs/
+data/*.sqlite3*
+logs/*.log
 __pycache__/
-*.pyc
 .venv/
 .pytest_cache/
-htmlcov/
-
-# Logs y datos locales
-*.log
-data/
-volumes/
