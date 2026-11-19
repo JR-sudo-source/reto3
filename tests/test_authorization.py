@@ -1,5 +1,8 @@
-from .conftest import CARD_ID, login
+import pytest
 from fastapi.testclient import TestClient
+
+from app.main import create_app
+from .conftest import CARD_ID, login
 
 
 def test_sin_sesion_no_accede_a_datos(env):
@@ -80,3 +83,33 @@ def test_logout_requiere_post_con_csrf(env):
     client, csrf = login(env, "consulta")
     assert client.get("/auth/logout").status_code == 405
     assert client.post("/auth/logout", data={}).status_code == 403
+
+
+def test_login_local_usa_rol_configurado_sin_keycloak(env):
+    app, store, mkd, settings = env
+    settings = settings.model_copy(update={
+        "app_base_url": "http://localhost:8000", "cookie_secure": False, "dev_login_role": "consulta"
+    })
+    client = TestClient(create_app(settings, mkd=mkd, store=store), follow_redirects=False)
+
+    response = client.get("/auth/login")
+
+    assert response.status_code == 303 and response.headers["location"] == "/cards"
+    sess = store.get(client.cookies.get(settings.session_cookie))
+    assert sess.data["user"]["username"] == "dev-local"
+    assert sess.data["roles"] == ["consulta"]
+
+
+@pytest.mark.parametrize("base_url,cookie_secure", [
+    ("https://banca.test", True),
+    ("http://localhost.attacker", False),
+    ("http://localhost:8000", True),
+])
+def test_login_local_rechaza_configuracion_no_segura(env, base_url, cookie_secure):
+    _, store, mkd, settings = env
+    settings = settings.model_copy(update={
+        "app_base_url": base_url, "cookie_secure": cookie_secure, "dev_login_role": "consulta"
+    })
+
+    with pytest.raises(RuntimeError, match="DEV_LOGIN_ROLE"):
+        create_app(settings, mkd=mkd, store=store)

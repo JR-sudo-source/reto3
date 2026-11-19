@@ -23,6 +23,15 @@ async def index(request: Request):
 
 @router.get("/auth/login")
 async def login(request: Request):
+    s = request.app.state.settings
+    if s.dev_login_role:
+        dev = request.app.state.store.create({
+            "user": {"sub": "dev", "username": "dev-local", "name": "Usuario local (desarrollo)", "email": None},
+            "roles": [s.dev_login_role], "id_token": None})
+        audit.event("login", "dev-local", "dev_login", "ok", roles=[s.dev_login_role])
+        resp = RedirectResponse("/cards", 303)
+        _set_cookie(request, resp, dev.sid)
+        return resp
     url, saved = await request.app.state.oidc.start()
     pre = request.app.state.store.create({"oidc": saved})  # sesión previa solo con state/nonce/PKCE
     resp = RedirectResponse(url, 303)
@@ -65,7 +74,7 @@ async def logout(request: Request, csrf_token: str = Form(""), sess=Depends(view
     app.store.delete(sess.sid)
     audit.event("logout", username, "logout", "ok")
     try:
-        target = await app.oidc.logout_url(id_token) or "/logged-out"
+        target = "/logged-out" if app.settings.dev_login_role else await app.oidc.logout_url(id_token) or "/logged-out"
     except Exception:
         target = "/logged-out"  # sesión local ya destruida aunque Keycloak no responda
     resp = RedirectResponse(target, 303)

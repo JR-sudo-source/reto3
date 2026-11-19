@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<section class="narrow">
+  <h1>{{ title }}</h1>
+  <p>{{ message }}</p>
+  <p class="actions">
+    {% if login %}<a class="btn primary" href="/auth/login">Iniciar sesión</a>{% endif %}
+    {% if retry %}<a class="btn primary" href="{{ retry_url }}">Reintentar</a>{% endif %}
+    {% if user %}<a class="btn" href="/cards">Volver a tarjetas</a>{% endif %}
+  </p>
+</section>
+{% endblock %}

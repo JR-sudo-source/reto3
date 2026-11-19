@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Banca{% endblock %} - Banca DEE</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/">Banca DEE</a>
+  {% if user %}
+  <div class="who">
+    <span class="name">{{ user.name or user.username }}</span>
+    <span class="chip">{{ 'Gestión' if can_manage else 'Consulta' }}</span>
+    <form method="post" action="/auth/logout">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <button class="linkbtn" type="submit">Cerrar sesión</button>
+    </form>
+  </div>
+  {% endif %}
+</header>
+{% if user %}
+<nav class="tabs" aria-label="Secciones">
+  <a href="/cards" {% if active == 'cards' %}aria-current="page"{% endif %}>Tarjetas</a>
+  <a href="/transactions" {% if active == 'transactions' %}aria-current="page"{% endif %}>Movimientos</a>
+  <a href="/alerts" {% if active == 'alerts' %}aria-current="page"{% endif %}>Alertas</a>
+</nav>
+{% endif %}
+<main>
+{% if dev %}<div class="flash error" role="note">Modo desarrollo local: sin Keycloak. No usar en producción ni para evidencias.</div>{% endif %}
+{% if flash %}<div class="flash {{ flash.kind }}" role="status">{{ flash.text }}</div>{% endif %}
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

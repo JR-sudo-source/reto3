@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     session_idle_minutes: int = 15
     session_max_hours: int = 8
     http_timeout: float = 10.0
+    dev_login_role: str = ""
 
     @property
     def base_origin(self) -> str:

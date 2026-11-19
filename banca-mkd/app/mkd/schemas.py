@@ -1,0 +1,135 @@
+"""Normalización tolerante de las respuestas (si un dato falta se muestra "No disponible", nunca se inventa)
+y validación estricta de las entradas del usuario."""
+import re
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
+
+TX_STATUS = ("AUTHORIZED", "DECLINED", "SETTLED")
+RISK_LEVELS = ("LOW", "MEDIUM", "HIGH")
+ALERT_STATUS = ("OPEN", "ACKNOWLEDGED")
+SEVERITIES = ("LOW", "MEDIUM", "HIGH")
+
+
+def pick(d: dict, *keys):
+    for k in keys:
+        v = d.get(k)
+        if v not in (None, ""):
+            return v
+    return None
+
+
+def text(v) -> str | None:
+    return None if v in (None, "") else str(v)
+
+
+def upper(v) -> str | None:
+    t = text(v)
+    return t.upper() if t else None
+
+
+def fmt_dt(v) -> str | None:
+    if v in (None, ""):
+        return None
+    try:
+        return datetime.fromisoformat(str(v).replace("Z", "+00:00")).strftime("%d/%m/%Y %H:%M")
+    except ValueError:
+        return str(v)
+
+
+def mask_card(c: dict) -> str | None:
+    """Devuelve siempre '•••• 1234' (solo últimos 4 dígitos), aunque la API enviara el número completo."""
+    raw = pick(c, "masked_pan", "masked_number", "number_masked", "pan_masked", "card_number", "number", "pan",
+               "last4", "last_four", "last_digits")
+    digits = re.sub(r"\D", "", str(raw or ""))[-4:]
+    return f"•••• {digits}" if len(digits) == 4 else None
+
+
+def view_card(c: dict) -> dict:
+    ctype = upper(pick(c, "type", "card_type"))
+    single = c.get("is_single_use")
+    usage = upper(pick(c, "usage_type", "usage"))
+    if usage is None and ctype == "VIRTUAL" and isinstance(single, bool):
+        usage = "SINGLE_USE" if single else "PERMANENT"
+    labels = {"SINGLE_USE": "Un solo uso", "PERMANENT": "Permanente"}
+    return {
+        "id": str(c.get("id", "")).lower(),
+        "type": ctype,
+        "status": upper(c.get("status")),
+        "usage": usage,
+        "usage_label": labels.get(usage) if ctype != "MAIN" else "No aplica",
+        "masked": mask_card(c),
+        "available": text(pick(c, "available_limit")),
+        "limit": text(pick(c, "credit_limit", "limit", "spending_limit")),
+        "expires": fmt_dt(pick(c, "expires_at", "expiry_date", "expiration_date")),
+        "restriction": text(pick(c, "merchant_restriction")),
+    }
+
+
+def view_tx(t: dict) -> dict:
+    amount, cur = pick(t, "amount"), pick(t, "currency")
+    score = pick(t, "risk_score")
+    risk = upper(pick(t, "risk_level"))
+    return {
+        "date": fmt_dt(pick(t, "created_at", "timestamp", "date", "authorized_at")),
+        "amount": f"{amount} {cur}".strip() if amount is not None and cur else text(amount),
+        "merchant": text(pick(t, "merchant_name", "merchant", "description")),
+        "status": upper(t.get("status")),
+        "risk": f"{risk} ({score})" if risk and score is not None else risk,
+    }
+
+
+def view_alert(a: dict) -> dict:
+    return {
+        "date": fmt_dt(pick(a, "created_at", "timestamp", "date")),
+        "severity": upper(pick(a, "severity", "level")),
+        "status": upper(a.get("status")),
+        "message": text(pick(a, "message", "description", "title", "type")),
+    }
+
+
+def validate_virtual(form: dict) -> tuple[dict | None, list[str]]:
+    """Valida la creación de una tarjeta virtual con los límites observados en la API."""
+    errors: list[str] = []
+    clean = {k: (str(v).strip() or None) if v is not None else None for k, v in form.items()}
+    usage = clean.get("usage_type")
+    if usage not in ("PERMANENT", "SINGLE_USE"):
+        errors.append("Elige el tipo de tarjeta: permanente o de un solo uso.")
+    limit = None
+    try:
+        limit = Decimal((clean.get("limit") or "").replace(",", "."))
+        if not limit.is_finite() or not (0 < limit <= 5000) or limit != limit.quantize(Decimal("0.01")):
+            raise InvalidOperation
+    except InvalidOperation:
+        errors.append("El límite debe ser un importe mayor que 0 y de hasta 5000, con dos decimales como máximo.")
+    days = None
+    if clean.get("expires_in_days"):
+        try:
+            days = int(clean["expires_in_days"])
+            if not 1 <= days <= 1095:
+                raise ValueError
+            if usage == "SINGLE_USE" and days > 90:
+                errors.append("Las tarjetas de un solo uso admiten como máximo 90 días de validez.")
+        except ValueError:
+            errors.append("Los días de validez deben ser un número entero entre 1 y 1095.")
+    mcc = clean.get("allowed_mcc")
+    if mcc and not re.fullmatch(r"\d{4}", mcc):
+        errors.append("El MCC permitido debe tener exactamente 4 dígitos.")
+    merchant = clean.get("merchant_restriction")
+    if merchant and (len(merchant) > 120 or re.search(r"[\x00-\x1f\x7f]", merchant)):
+        errors.append("El comercio permitido admite hasta 120 caracteres sin caracteres de control.")
+    if errors:
+        return None, errors
+    return {"usage_type": usage, "limit": limit, "expires_in_days": days,
+            "allowed_mcc": mcc, "merchant_restriction": merchant}, []
+
+
+def build_virtual_payload(c: dict) -> dict:
+    """Único punto que construye el cuerpo de POST /cards/virtual (ajústalo si el contrato difiere)."""
+    payload = {"usage_type": c["usage_type"], "limit": float(c["limit"])}
+    if c["expires_in_days"]:
+        payload["expires_in_days"] = c["expires_in_days"]
+    if c["allowed_mcc"]:
+        payload["allowed_mcc"] = c["allowed_mcc"]  # la API lo devuelve como texto, p. ej. "5411"
+    if c["merchant_restriction"]:
+        payload["merchant_restriction"] = c["merchant_restriction"]
+    return payload

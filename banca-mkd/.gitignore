@@ -1,0 +1,11 @@
+.env
+*.pem
+*.key
+*.crt
+*.srl
+certs/
+data/*.sqlite3*
+logs/*.log
+__pycache__/
+.venv/
+.pytest_cache/
