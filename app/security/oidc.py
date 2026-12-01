@@ -119,7 +119,7 @@ class OIDCClient:
             except OIDCError:
                 pass
         return {
-            "id_token": raw_id, "roles": roles,
+            "id_token": raw_id, "roles": roles, "sid": claims.get("sid"),
             "user": {"sub": claims["sub"], "username": claims.get("preferred_username") or claims["sub"],
                      "name": claims.get("name"), "email": claims.get("email")},
         }
@@ -133,3 +133,34 @@ class OIDCClient:
         if id_token:
             params["id_token_hint"] = id_token
         return endpoint + "?" + urlencode(params)
+
+    async def validate_logout_token(self, raw: str):
+        """Valida el logout_token que Keycloak envía por canal trasero."""
+        claims = await self._decode(raw)  # firma contra el JWKS del emisor
+        try:
+            claims.validate(leeway=30)
+        except JoseError:
+            raise OIDCError("claims_invalid")
+        if str(claims.get("iss", "")).rstrip("/") != self.issuer:
+            raise OIDCError("claims_invalid")
+        aud = claims.get("aud")
+        auds = [aud] if isinstance(aud, str) else list(aud or [])
+        if self.s.oidc_client_id not in auds:
+            raise OIDCError("aud_invalid")
+        if "nonce" in claims:  # un logout_token nunca lleva nonce
+            raise OIDCError("nonce_present")
+        if "http://schemas.openid.net/event/backchannel-logout" not in (claims.get("events") or {}):
+            raise OIDCError("event_missing")
+        if not (claims.get("sid") or claims.get("sub")):
+            raise OIDCError("subject_missing")
+        jti, iat = claims.get("jti"), claims.get("iat")
+        now = time.time()
+        if not jti or not iat or now - float(iat) > 600:  # obligatorio y reciente
+            raise OIDCError("token_stale")
+        seen = self.__dict__.setdefault("_seen_jti", {})  # anti-repetición
+        for k in [k for k, t in seen.items() if now - t > 900]:
+            del seen[k]
+        if jti in seen:
+            raise OIDCError("replay")
+        seen[jti] = now
+        return claims

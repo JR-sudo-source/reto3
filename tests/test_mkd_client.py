@@ -71,3 +71,14 @@ def test_validacion_tarjeta_virtual():
                 {"usage_type": "X", "limit": "10"}, {"usage_type": "PERMANENT", "limit": "10", "allowed_mcc": "54a1"},
                 {"usage_type": "PERMANENT", "limit": "10", "merchant_restriction": "x" * 121}):
         assert sc.validate_virtual(bad)[0] is None
+
+
+def test_tarjeta_con_formato_real_de_la_api():
+    v = sc.view_card({"id": "ABC", "type": "VIRTUAL", "status": "USED", "masked_pan": "**** **** **** 2090",
+                      "credit_limit": "100.50", "available_limit": "95.50", "is_single_use": True})
+    assert v["masked"] == "•••• 2090" and v["usage"] == "SINGLE_USE" and v["limit"] == "100.50"
+    assert v["available"] == "95.50" and v["id"] == "abc"
+    main = sc.view_card({"id": "x", "type": "MAIN", "is_single_use": False})
+    assert main["usage_label"] == "No aplica"
+    ok, _ = sc.validate_virtual({"usage_type": "SINGLE_USE", "limit": "10", "allowed_mcc": "5411"})
+    assert sc.build_virtual_payload(ok)["allowed_mcc"] == "5411"

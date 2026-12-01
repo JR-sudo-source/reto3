@@ -65,6 +65,21 @@ class SessionStore:
         with self._lock:
             self._db.execute("DELETE FROM sessions WHERE id=?", (sid,))
 
+    def delete_by_kc(self, sid: str | None, sub: str | None) -> int:
+        """Cierre iniciado por Keycloak: borra las sesiones locales de ese sid (o de ese sub si no hay sid)."""
+        n = 0
+        with self._lock:
+            for row_id, raw in self._db.execute("SELECT id, data FROM sessions").fetchall():
+                try:
+                    d = json.loads(raw)
+                except ValueError:
+                    continue
+                hit = (sid and d.get("kc_sid") == sid) or (not sid and sub and (d.get("user") or {}).get("sub") == sub)
+                if hit:
+                    self._db.execute("DELETE FROM sessions WHERE id=?", (row_id,))
+                    n += 1
+        return n
+
     def purge(self) -> None:
         now = time.time()
         with self._lock:

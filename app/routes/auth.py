@@ -1,9 +1,10 @@
 import hmac
 
 from fastapi import APIRouter, Depends, Form, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, Response
 
 from .. import audit
+from ..security.oidc import OIDCError
 from ..security.rbac import check_csrf, get_sess, view_access
 from ..web import error_page, render
 
@@ -24,7 +25,7 @@ async def index(request: Request):
 @router.get("/auth/login")
 async def login(request: Request):
     s = request.app.state.settings
-    if s.dev_login_role:
+    if s.dev_login_role:  # solo desarrollo local (validado al arrancar)
         dev = request.app.state.store.create({
             "user": {"sub": "dev", "username": "dev-local", "name": "Usuario local (desarrollo)", "email": None},
             "roles": [s.dev_login_role], "id_token": None})
@@ -59,7 +60,8 @@ async def callback(request: Request, code: str | None = None, state: str | None 
         return error_page(request, 403, "Sin acceso",
                           "Tu identidad es válida, pero no tienes ningún rol asignado para esta aplicación. "
                           "Solicítalo al administrador de identidades.")
-    new = app.store.create({"user": result["user"], "roles": roles, "id_token": result["id_token"]})  # nuevo sid
+    new = app.store.create({"user": result["user"], "roles": roles, "id_token": result["id_token"],
+                             "kc_sid": result.get("sid")})  # nuevo sid
     audit.event("login", username, "oidc_callback", "ok", roles=roles)
     resp = RedirectResponse("/cards", 303)
     _set_cookie(request, resp, new.sid)
@@ -74,13 +76,28 @@ async def logout(request: Request, csrf_token: str = Form(""), sess=Depends(view
     app.store.delete(sess.sid)
     audit.event("logout", username, "logout", "ok")
     try:
-        target = "/logged-out" if app.settings.dev_login_role else await app.oidc.logout_url(id_token) or "/logged-out"
+        target = "/logged-out" if app.settings.dev_login_role else (await app.oidc.logout_url(id_token) or "/logged-out")
     except Exception:
         target = "/logged-out"  # sesión local ya destruida aunque Keycloak no responda
     resp = RedirectResponse(target, 303)
     s = app.settings
     resp.delete_cookie(s.session_cookie, path="/", secure=s.cookie_secure, httponly=True, samesite="lax")
     return resp
+
+
+@router.post("/auth/backchannel-logout")
+async def backchannel_logout(request: Request, logout_token: str = Form("")):
+    """Llamada servidor a servidor de Keycloak al cerrar sesión en otra aplicación (sin cookie ni CSRF:
+    la autenticidad se garantiza validando la firma y los claims del logout_token)."""
+    app = request.app.state
+    try:
+        claims = await app.oidc.validate_logout_token(logout_token)
+    except Exception:
+        audit.event("access_denied", None, "POST /auth/backchannel-logout", "bad_logout_token")
+        return Response(status_code=400, headers={"Cache-Control": "no-store"})
+    n = app.store.delete_by_kc(claims.get("sid"), claims.get("sub"))
+    audit.event("logout", claims.get("sub"), "backchannel_logout", "ok", sessions=n)
+    return Response(status_code=200, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/logged-out")

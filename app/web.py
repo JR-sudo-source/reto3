@@ -20,7 +20,7 @@ def flash(sess, kind: str, message: str) -> None:
 
 def render(request: Request, name: str, sess=None, status: int = 200, active: str | None = None, **ctx):
     s = request.app.state.settings
-    base = {"user": None, "can_manage": False, "csrf": "", "flash": None, "active": active}
+    base = {"dev": bool(s.dev_login_role), "user": None, "can_manage": False, "csrf": "", "flash": None, "active": active}
     if sess is not None:
         d = sess.data
         base.update(user=d.get("user"), can_manage=s.role_gestion in d.get("roles", []), csrf=d.get("csrf", ""))

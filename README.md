@@ -35,25 +35,6 @@ TLS_CERT=certs/server.crt TLS_KEY=certs/server.key HOST=0.0.0.0 PORT=443 ./scrip
 Alternativa recomendada: app en `127.0.0.1:8443` y nginx delante (`deploy/nginx-banca.conf`) + `deploy/banca.service`
 (ejecutar con un usuario sin privilegios). Con proxy usa `BEHIND_PROXY=127.0.0.1`.
 
-## Arranque local (Windows)
-Instala dependencias en el entorno virtual y configura en `.env`:
-```dotenv
-APP_BASE_URL=http://localhost:8000
-COOKIE_SECURE=false
-DEV_LOGIN_ROLE=consulta
-```
-Si aún no existe `.venv`, créalo con `python -m venv .venv`. Instala las dependencias con:
-```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-```
-Conserva las credenciales de MKD de tu grupo en `.env`; no es necesario tener Keycloak para iniciar sesión localmente.
-Desde PowerShell, arranca la aplicación con:
-```powershell
-.\.venv\Scripts\python.exe -m uvicorn app.main:app_factory --factory --host 127.0.0.1 --port 8000
-```
-Abre `http://localhost:8000`. El inicio local sin Keycloak solo se habilita con un rol válido y una URL loopback exacta.
-La consulta de tarjetas, transacciones y alertas sigue necesitando conexión con la API MKD configurada.
-
 ## Configuración (variables de entorno / .env, sin valores en el repositorio)
 | Variable | Descripción |
 |---|---|
@@ -65,9 +46,9 @@ La consulta de tarjetas, transacciones y alertas sigue necesitando conexión con
 | `MKD_CLIENT_ID` / `MKD_CLIENT_SECRET` | Credenciales del grupo |
 | `MKD_WEBHOOK_SECRET` | Reservado: esta versión no recibe webhooks |
 | `MKD_BLOCK_PATH` | Ruta de bloqueo si la API la ofrece, p. ej. `/cards/{id}/block`. Vacío = no disponible |
-| `CA_BUNDLE` | CA de laboratorio (PEM) para validar certificados; nunca se desactiva la validación |
+| `CA_BUNDLE` | CA de laboratorio (PEM) para validar el certificado de Keycloak; nunca se desactiva la validación |
+| `MKD_CA_BUNDLE` | Solo si MKD usara una CA privada; vacío = CA públicas del sistema |
 | `COOKIE_SECURE` | `true` en cualquier entorno con HTTPS (por defecto) |
-| `DEV_LOGIN_ROLE` | Solo desarrollo local: `consulta` o `gestion`; vacío en producción |
 
 **Sustituir secretos si se filtran**: 1) regenerar el secreto en MKD Fintech y/o en Keycloak (Clients > banca > Credentials > Regenerate);
 2) actualizar `.env`; 3) `systemctl restart banca`; 4) revisar `logs/audit.log` y el historial git; 5) invalidar sesiones

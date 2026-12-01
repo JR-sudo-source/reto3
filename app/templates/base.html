@@ -28,6 +28,7 @@
 </nav>
 {% endif %}
 <main>
+{% if dev %}<div class="flash error" role="note">Modo desarrollo local: sin Keycloak. No usar en producción ni para evidencias.</div>{% endif %}
 {% if flash %}<div class="flash {{ flash.kind }}" role="status">{{ flash.text }}</div>{% endif %}
 {% block content %}{% endblock %}
 </main>

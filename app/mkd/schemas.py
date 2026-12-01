@@ -38,20 +38,28 @@ def fmt_dt(v) -> str | None:
 
 def mask_card(c: dict) -> str | None:
     """Devuelve siempre '•••• 1234' (solo últimos 4 dígitos), aunque la API enviara el número completo."""
-    raw = pick(c, "masked_number", "number_masked", "pan_masked", "card_number", "number", "pan",
+    raw = pick(c, "masked_pan", "masked_number", "number_masked", "pan_masked", "card_number", "number", "pan",
                "last4", "last_four", "last_digits")
     digits = re.sub(r"\D", "", str(raw or ""))[-4:]
     return f"•••• {digits}" if len(digits) == 4 else None
 
 
 def view_card(c: dict) -> dict:
+    ctype = upper(pick(c, "type", "card_type"))
+    single = c.get("is_single_use")
+    usage = upper(pick(c, "usage_type", "usage"))
+    if usage is None and ctype == "VIRTUAL" and isinstance(single, bool):
+        usage = "SINGLE_USE" if single else "PERMANENT"
+    labels = {"SINGLE_USE": "Un solo uso", "PERMANENT": "Permanente"}
     return {
         "id": str(c.get("id", "")).lower(),
-        "type": upper(pick(c, "type", "card_type")),
+        "type": ctype,
         "status": upper(c.get("status")),
-        "usage": upper(pick(c, "usage_type", "usage")),
+        "usage": usage,
+        "usage_label": labels.get(usage) if ctype != "MAIN" else "No aplica",
         "masked": mask_card(c),
-        "limit": text(pick(c, "limit", "spending_limit")),
+        "available": text(pick(c, "available_limit")),
+        "limit": text(pick(c, "credit_limit", "limit", "spending_limit")),
         "expires": fmt_dt(pick(c, "expires_at", "expiry_date", "expiration_date")),
         "restriction": text(pick(c, "merchant_restriction")),
     }
@@ -121,7 +129,7 @@ def build_virtual_payload(c: dict) -> dict:
     if c["expires_in_days"]:
         payload["expires_in_days"] = c["expires_in_days"]
     if c["allowed_mcc"]:
-        payload["allowed_mcc"] = [c["allowed_mcc"]]
+        payload["allowed_mcc"] = c["allowed_mcc"]  # la API lo devuelve como texto, p. ej. "5411"
     if c["merchant_restriction"]:
         payload["merchant_restriction"] = c["merchant_restriction"]
     return payload

@@ -58,7 +58,7 @@ class MKDClient:
         self._s = settings
         self._http = httpx.AsyncClient(
             base_url=settings.mkd_base_url.rstrip("/"), timeout=settings.http_timeout,
-            verify=settings.ca_bundle or True, transport=transport, headers={"Accept": "application/json"})
+            verify=settings.mkd_ca_bundle or True, transport=transport, headers={"Accept": "application/json"})
         self._token, self._exp, self._lock = None, 0.0, asyncio.Lock()
 
     async def aclose(self):

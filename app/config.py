@@ -24,13 +24,14 @@ class Settings(BaseSettings):
     mkd_webhook_secret: SecretStr | None = None  # reservado: esta versión no recibe webhooks
     mkd_block_path: str = ""
 
-    ca_bundle: str | None = None
+    ca_bundle: str | None = None  # CA de laboratorio SOLO para Keycloak (OIDC)
+    mkd_ca_bundle: str | None = None  # normalmente vacío: MKD usa certificado público
     session_db: str = "data/sessions.sqlite3"
     audit_log: str = "logs/audit.log"
     session_idle_minutes: int = 15
     session_max_hours: int = 8
     http_timeout: float = 10.0
-    dev_login_role: str = ""
+    dev_login_role: str = ""  # SOLO desarrollo local: entra sin Keycloak con ese rol. Vacío en producción
 
     @property
     def base_origin(self) -> str:
