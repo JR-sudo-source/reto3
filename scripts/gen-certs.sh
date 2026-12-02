@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
-# TODO: generar CA de laboratorio y certificados para sso/banca/calidad/ldap (con SAN).
+# Alias de compatibilidad hacia gen_certs.sh
 set -euo pipefail
-echo "Pendiente de implementar" >&2; exit 1
+exec "$(dirname "$0")/gen_certs.sh" "$@"

@@ -4,7 +4,7 @@ from pathlib import Path
 from fastapi import Request
 from fastapi.templating import Jinja2Templates
 
-from .security.rbac import get_sess
+from .security.rbac import get_sess, role_label, user_permissions
 
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))  # autoescape activado
 
@@ -20,10 +20,21 @@ def flash(sess, kind: str, message: str) -> None:
 
 def render(request: Request, name: str, sess=None, status: int = 200, active: str | None = None, **ctx):
     s = request.app.state.settings
-    base = {"dev": bool(s.dev_login_role), "user": None, "can_manage": False, "csrf": "", "flash": None, "active": active}
+    base = {
+        "dev": bool(s.dev_login_role), "user": None, "roles": [], "role_name": "Sin acceso",
+        "perms": set(), "can_manage": False, "csrf": "", "flash": None, "active": active,
+    }
     if sess is not None:
         d = sess.data
-        base.update(user=d.get("user"), can_manage=s.role_gestion in d.get("roles", []), csrf=d.get("csrf", ""))
+        roles = list(d.get("roles", []))
+        base.update(
+            user=d.get("user"),
+            roles=roles,
+            role_name=role_label(s, roles),
+            perms=user_permissions(s, roles),
+            can_manage=s.role_gestion in roles,
+            csrf=d.get("csrf", ""),
+        )
         pending = d.pop("flash", None)
         if pending:
             sess.save()
@@ -32,7 +43,9 @@ def render(request: Request, name: str, sess=None, status: int = 200, active: st
     return templates.TemplateResponse(request, name, base, status_code=status)
 
 
-def error_page(request: Request, status: int, title: str, message: str, *, retry: bool = False, login: bool = False):
+def error_page(request: Request, status: int, title: str, message: str, *, retry: bool = False,
+               login: bool = False, switch_user: bool = False):
     retry_url = request.url.path + (f"?{request.url.query}" if request.url.query else "")
     return render(request, "page.html", get_sess(request), status=status, title=title, message=message,
-                  retry=retry and request.method == "GET", retry_url=retry_url, login=login)
+                  retry=retry and request.method == "GET", retry_url=retry_url,
+                  login=login, switch_user=switch_user)

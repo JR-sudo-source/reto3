@@ -22,7 +22,6 @@ class Settings(BaseSettings):
     mkd_client_id: str
     mkd_client_secret: SecretStr
     mkd_webhook_secret: SecretStr | None = None  # reservado: esta versión no recibe webhooks
-    mkd_block_path: str = ""
 
     ca_bundle: str | None = None  # CA de laboratorio SOLO para Keycloak (OIDC)
     mkd_ca_bundle: str | None = None  # normalmente vacío: MKD usa certificado público

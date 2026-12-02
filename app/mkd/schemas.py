@@ -31,7 +31,10 @@ def fmt_dt(v) -> str | None:
     if v in (None, ""):
         return None
     try:
-        return datetime.fromisoformat(str(v).replace("Z", "+00:00")).strftime("%d/%m/%Y %H:%M")
+        dt = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+        if dt.tzinfo is not None:
+            dt = dt.astimezone()
+        return dt.strftime("%d/%m/%Y %H:%M")
     except ValueError:
         return str(v)
 
@@ -125,7 +128,7 @@ def validate_virtual(form: dict) -> tuple[dict | None, list[str]]:
 
 def build_virtual_payload(c: dict) -> dict:
     """Único punto que construye el cuerpo de POST /cards/virtual (ajústalo si el contrato difiere)."""
-    payload = {"usage_type": c["usage_type"], "limit": float(c["limit"])}
+    payload = {"usage_type": c["usage_type"], "limit": round(float(c["limit"]), 2)}
     if c["expires_in_days"]:
         payload["expires_in_days"] = c["expires_in_days"]
     if c["allowed_mcc"]:

@@ -10,10 +10,14 @@ EnvironmentFile=/opt/banca-mkd/.env
 Environment=HOST=127.0.0.1 PORT=8443 BEHIND_PROXY=127.0.0.1
 ExecStart=/opt/banca-mkd/scripts/run.sh
 Restart=on-failure
+UMask=0077
 NoNewPrivileges=true
 ProtectSystem=strict
+ProtectHome=true
 ReadWritePaths=/opt/banca-mkd/data /opt/banca-mkd/logs
 PrivateTmp=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 
 [Install]
 WantedBy=multi-user.target

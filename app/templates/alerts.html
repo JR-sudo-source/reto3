@@ -3,23 +3,34 @@
 {% block title %}Alertas{% endblock %}
 {% block content %}
 <div class="head">
-  <h1>Alertas de seguridad</h1>
-  <p class="meta">Actualizado el {{ fetched }}. <a href="/alerts?{{ qs }}">Actualizar</a></p>
+  <div class="head-title">
+    <h1>Alertas de seguridad</h1>
+    <p class="meta">Actualizado el {{ fetched }} · <a href="/alerts{% if qs %}?{{ qs }}{% endif %}">Actualizar</a></p>
+  </div>
 </div>
 <form class="filters" method="get" action="/alerts">
   <label>Estado <select name="status"><option value="">Todos</option>{% for s in statuses %}<option value="{{ s }}" {% if f.status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></label>
   <label>Severidad <select name="severity"><option value="">Todas</option>{% for s in severities %}<option value="{{ s }}" {% if f.severity == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></label>
-  <button class="btn" type="submit">Filtrar</button>
+  <button class="btn primary" type="submit">Filtrar</button>
+  {% if qs %}<a class="btn ghost" href="/alerts">Limpiar</a>{% endif %}
 </form>
 {% if not rows %}
 <p class="empty">No hay alertas que coincidan con la consulta.</p>
 {% else %}
 <div class="scroll"><table>
 <thead><tr><th>Fecha</th><th>Severidad</th><th>Estado</th><th>Detalle</th></tr></thead>
-<tbody>{% for a in rows %}<tr><td>{{ val(a.date) }}</td><td>{{ badge(a.severity) }}</td><td>{{ badge(a.status) }}</td><td>{{ val(a.message) }}</td></tr>{% endfor %}</tbody></table></div>
+<tbody>{% for a in rows %}<tr>
+  <td class="num">{{ val(a.date) }}</td>
+  <td>{{ badge(a.severity) }}</td>
+  <td>{{ badge(a.status) }}</td>
+  <td>{{ val(a.message) }}</td>
+</tr>{% endfor %}</tbody></table></div>
 {% endif %}
-<p class="pager">
-  {% if offset > 0 %}<a href="/alerts?offset={{ [offset - page, 0]|max }}{% if qs %}&amp;{{ qs }}{% endif %}">Anteriores</a>{% endif %}
-  {% if more %}<a href="/alerts?offset={{ offset + page }}{% if qs %}&amp;{{ qs }}{% endif %}">Siguientes</a>{% endif %}
-</p>
+{% if offset > 0 or more %}
+<nav class="pager" aria-label="Paginación">
+  <div>{% if offset > 0 %}<a class="btn" href="/alerts?offset={{ [offset - page, 0]|max }}{% if qs %}&amp;{{ qs }}{% endif %}">Anteriores</a>{% endif %}</div>
+  <span class="pager-info">Mostrando desde alerta {{ offset + 1 }}</span>
+  <div>{% if more %}<a class="btn" href="/alerts?offset={{ offset + page }}{% if qs %}&amp;{{ qs }}{% endif %}">Siguientes</a>{% endif %}</div>
+</nav>
+{% endif %}
 {% endblock %}

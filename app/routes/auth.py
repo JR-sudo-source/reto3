@@ -1,10 +1,9 @@
 import hmac
 
 from fastapi import APIRouter, Depends, Form, Request
-from fastapi.responses import RedirectResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 
 from .. import audit
-from ..security.oidc import OIDCError
 from ..security.rbac import check_csrf, get_sess, view_access
 from ..web import error_page, render
 
@@ -23,17 +22,17 @@ async def index(request: Request):
 
 
 @router.get("/auth/login")
-async def login(request: Request):
+async def login(request: Request, switch: bool = False):
     s = request.app.state.settings
     if s.dev_login_role:  # solo desarrollo local (validado al arrancar)
         dev = request.app.state.store.create({
             "user": {"sub": "dev", "username": "dev-local", "name": "Usuario local (desarrollo)", "email": None},
-            "roles": [s.dev_login_role], "id_token": None})
-        audit.event("login", "dev-local", "dev_login", "ok", roles=[s.dev_login_role])
+            "roles": [s.dev_login_role]})
+        audit.event("login", "dev-local", "dev_login", "ok", roles=[s.dev_login_role], sub="dev")
         resp = RedirectResponse("/cards", 303)
         _set_cookie(request, resp, dev.sid)
         return resp
-    url, saved = await request.app.state.oidc.start()
+    url, saved = await request.app.state.oidc.start(prompt="login" if switch else None)
     pre = request.app.state.store.create({"oidc": saved})  # sesión previa solo con state/nonce/PKCE
     resp = RedirectResponse(url, 303)
     _set_cookie(request, resp, pre.sid)
@@ -48,7 +47,8 @@ async def callback(request: Request, code: str | None = None, state: str | None 
     saved = (pre.data.get("oidc") if pre else None)
     if pre:
         app.store.delete(pre.sid)  # state de un solo uso
-    if error or not code or not state or not saved or not hmac.compare_digest(state.encode(), saved["state"].encode()):
+    saved_state = (saved or {}).get("state") if isinstance(saved, dict) else None
+    if error or not code or not state or not saved_state or not hmac.compare_digest(state.encode(), saved_state.encode()):
         audit.event("login", None, "oidc_callback", "invalid_state_or_error")
         return error_page(request, 400, "No se pudo iniciar sesión", "El inicio de sesión no es válido o ha caducado.",
                           login=True)
@@ -56,13 +56,16 @@ async def callback(request: Request, code: str | None = None, state: str | None 
     roles = sorted(result["roles"] & {s.role_consulta, s.role_gestion})
     username = result["user"]["username"]
     if not roles:
-        audit.event("access_denied", username, "login", "no_valid_role")
-        return error_page(request, 403, "Sin acceso",
-                          "Tu identidad es válida, pero no tienes ningún rol asignado para esta aplicación. "
-                          "Solicítalo al administrador de identidades.")
+        audit.event("access_denied", username, "login", "no_valid_role", sub=result["user"]["sub"])
+        return error_page(
+            request, 403, "Sin acceso",
+            f"La identidad «{username}» es válida, pero no tienes ningún rol asignado para Banca DEE "
+            "(consulta o gestión). Solicítalo al administrador de identidades.",
+            switch_user=True,
+        )
     new = app.store.create({"user": result["user"], "roles": roles, "id_token": result["id_token"],
                              "kc_sid": result.get("sid")})  # nuevo sid
-    audit.event("login", username, "oidc_callback", "ok", roles=roles)
+    audit.event("login", username, "oidc_callback", "ok", roles=roles, sub=result["user"]["sub"])
     resp = RedirectResponse("/cards", 303)
     _set_cookie(request, resp, new.sid)
     return resp
@@ -107,5 +110,9 @@ async def logged_out(request: Request):
 
 
 @router.get("/health")
-async def health():
+async def health(request: Request):
+    try:
+        request.app.state.store.ping()
+    except Exception:
+        return JSONResponse({"status": "error"}, status_code=503)
     return {"status": "ok"}

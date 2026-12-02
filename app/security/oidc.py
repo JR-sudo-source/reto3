@@ -3,6 +3,7 @@ Valida firma (JWKS), emisor, audiencia, caducidad y nonce del ID token."""
 import base64
 import hashlib
 import hmac
+import logging
 import secrets
 import time
 from urllib.parse import urlencode
@@ -12,10 +13,21 @@ from authlib.jose import JsonWebKey, JsonWebToken
 from authlib.jose.errors import JoseError
 
 _jwt = JsonWebToken(["RS256", "PS256", "ES256"])  # lista cerrada: nunca "none" ni HS*
+log = logging.getLogger("app")
 
 
 class OIDCError(Exception):
     pass
+
+
+def _json_dict(r: httpx.Response, err: str) -> dict:
+    try:
+        data = r.json()
+    except ValueError:
+        raise OIDCError(err)
+    if not isinstance(data, dict):
+        raise OIDCError(err)
+    return data
 
 
 def extract_roles(claims, client_id: str) -> set[str]:
@@ -24,12 +36,13 @@ def extract_roles(claims, client_id: str) -> set[str]:
 
 
 class OIDCClient:
-    def __init__(self, settings, transport=None):
+    def __init__(self, settings, transport=None, jti_store=None):
         self.s = settings
         self.issuer = settings.oidc_issuer.rstrip("/")
         self.http = httpx.AsyncClient(timeout=settings.http_timeout, verify=settings.ca_bundle or True,
                                       transport=transport)
         self._meta, self._meta_ts, self._jwks, self._jwks_ts = None, 0.0, None, 0.0
+        self._jti_store = jti_store
 
     async def aclose(self):
         await self.http.aclose()
@@ -38,21 +51,29 @@ class OIDCClient:
         if self._meta and time.time() - self._meta_ts < 3600:
             return self._meta
         r = await self.http.get(self.issuer + "/.well-known/openid-configuration")
-        r.raise_for_status()
-        meta = r.json()
+        if r.status_code >= 400:
+            raise OIDCError("discovery_failed")
+        meta = _json_dict(r, "discovery_invalid")
         if str(meta.get("issuer", "")).rstrip("/") != self.issuer:
             raise OIDCError("issuer_mismatch")
+        for req in ("authorization_endpoint", "token_endpoint", "jwks_uri"):
+            if not isinstance(meta.get(req), str) or not meta[req]:
+                raise OIDCError("discovery_invalid")
         self._meta, self._meta_ts = meta, time.time()
         return meta
 
     async def _keys(self, refresh: bool = False):
         if refresh or not self._jwks or time.time() - self._jwks_ts > 3600:
             r = await self.http.get((await self.metadata())["jwks_uri"])
-            r.raise_for_status()
-            self._jwks, self._jwks_ts = r.json(), time.time()
+            if r.status_code >= 400:
+                raise OIDCError("jwks_failed")
+            jwks = _json_dict(r, "jwks_invalid")
+            if not isinstance(jwks.get("keys"), list):
+                raise OIDCError("jwks_invalid")
+            self._jwks, self._jwks_ts = jwks, time.time()
         return JsonWebKey.import_key_set(self._jwks)
 
-    async def start(self) -> tuple[str, dict]:
+    async def start(self, *, prompt: str | None = None) -> tuple[str, dict]:
         meta = await self.metadata()
         state, nonce, verifier = secrets.token_urlsafe(24), secrets.token_urlsafe(24), secrets.token_urlsafe(64)
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
@@ -61,6 +82,8 @@ class OIDCClient:
             "scope": "openid profile email", "state": state, "nonce": nonce,
             "code_challenge": challenge, "code_challenge_method": "S256",
         }
+        if prompt in ("login", "select_account"):
+            params["prompt"] = prompt
         return meta["authorization_endpoint"] + "?" + urlencode(params), {
             "state": state, "nonce": nonce, "verifier": verifier}
 
@@ -106,7 +129,7 @@ class OIDCClient:
         )
         if r.status_code != 200:
             raise OIDCError("token_exchange_failed")
-        tok = r.json()
+        tok = _json_dict(r, "token_response_invalid")
         raw_id = tok.get("id_token")
         if not raw_id:
             raise OIDCError("id_token_missing")
@@ -116,8 +139,8 @@ class OIDCClient:
             try:
                 roles |= extract_roles(await self._validate(tok["access_token"], nonce=None, access=True),
                                        self.s.oidc_client_id)
-            except OIDCError:
-                pass
+            except OIDCError as exc:
+                log.warning("Access token OIDC descartado al extraer roles: %s", exc)
         return {
             "id_token": raw_id, "roles": roles, "sid": claims.get("sid"),
             "user": {"sub": claims["sub"], "username": claims.get("preferred_username") or claims["sub"],
@@ -155,12 +178,20 @@ class OIDCClient:
             raise OIDCError("subject_missing")
         jti, iat = claims.get("jti"), claims.get("iat")
         now = time.time()
-        if not jti or not iat or now - float(iat) > 600:  # obligatorio y reciente
+        try:
+            iat_ts = float(iat)
+        except (TypeError, ValueError):
             raise OIDCError("token_stale")
-        seen = self.__dict__.setdefault("_seen_jti", {})  # anti-repetición
-        for k in [k for k, t in seen.items() if now - t > 900]:
-            del seen[k]
-        if jti in seen:
-            raise OIDCError("replay")
-        seen[jti] = now
+        if not isinstance(jti, str) or not jti or now - iat_ts > 600:  # obligatorio y reciente
+            raise OIDCError("token_stale")
+        if self._jti_store is not None:
+            if not self._jti_store.record_jti(jti, now, ttl=900):
+                raise OIDCError("replay")
+        else:
+            seen = self.__dict__.setdefault("_seen_jti", {})  # respaldo en memoria si no hay store
+            for k in [k for k, t in seen.items() if now - t > 900]:
+                del seen[k]
+            if jti in seen:
+                raise OIDCError("replay")
+            seen[jti] = now
         return claims

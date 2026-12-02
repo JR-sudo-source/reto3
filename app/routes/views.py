@@ -1,5 +1,6 @@
 import uuid
 from datetime import date
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
@@ -7,11 +8,11 @@ from fastapi.responses import RedirectResponse
 from .. import audit
 from ..mkd import schemas as sc
 from ..mkd.client import MKDError, MKDRejected, MKDUnavailable
-from ..security.rbac import check_csrf, manage_access, view_access
+from ..security.rbac import check_csrf, consume_nonce, issue_nonce, manage_access, view_access
 from ..web import flash, now_str, render
 
 router = APIRouter()
-ACTIONS = {"block": "Bloquear tarjeta", "unblock": "Solicitar desbloqueo", "revoke": "Revocar tarjeta virtual"}
+ACTIONS = {"unblock": "Solicitar desbloqueo", "revoke": "Revocar tarjeta virtual"}
 PAGE = 25
 
 
@@ -32,13 +33,8 @@ async def _find_card(request: Request, card_id: str) -> dict:
     raise HTTPException(404)
 
 
-def _problem(action: str, card: dict, settings) -> str | None:
+def _problem(action: str, card: dict) -> str | None:
     t, st = card["type"], card["status"]
-    if action == "block":
-        if not settings.mkd_block_path:
-            return "La API de MKD Fintech entregada no incluye una operación de bloqueo configurada."
-        if t not in (None, "MAIN"):
-            return "Solo se puede bloquear la tarjeta principal."
     if action == "unblock" and t not in (None, "MAIN"):
         return "Solo se puede solicitar el desbloqueo de la tarjeta principal."
     if action == "revoke":
@@ -53,8 +49,12 @@ def _problem(action: str, card: dict, settings) -> str | None:
 @router.get("/cards")
 async def cards_page(request: Request, sess=Depends(view_access)):
     cards = [sc.view_card(c) for c in await request.app.state.mkd.list_cards()]
-    return render(request, "cards.html", sess, active="cards", cards=cards, fetched=now_str(),
-                  block_enabled=bool(request.app.state.settings.mkd_block_path))
+    return render(request, "cards.html", sess, active="cards", cards=cards, fetched=now_str())
+
+
+@router.get("/perfil")
+async def perfil_page(request: Request, sess=Depends(view_access)):
+    return render(request, "perfil.html", sess, active="perfil")
 
 
 def _filters(value, allowed):
@@ -73,13 +73,20 @@ async def transactions_page(request: Request, status: str | None = None, risk_le
                             date_from: str | None = Query(None, alias="from"),
                             date_to: str | None = Query(None, alias="to"),
                             offset: int = Query(0, ge=0, le=100000), sess=Depends(view_access)):
+    parsed_from, parsed_to = _date(date_from), _date(date_to)
+    filter_error = None
+    if (date_from and not parsed_from) or (date_to and not parsed_to):
+        filter_error = "Formato de fecha no válido; se ha ignorado el filtro de fecha."
+    elif parsed_from and parsed_to and parsed_from > parsed_to:
+        filter_error = "La fecha 'Desde' no puede ser posterior a 'Hasta'; se ha ignorado el rango."
+        parsed_from, parsed_to = None, None
     f = {"status": _filters(status, sc.TX_STATUS), "risk_level": _filters(risk_level, sc.RISK_LEVELS),
-         "from": _date(date_from), "to": _date(date_to)}
+         "from": parsed_from, "to": parsed_to}
     params = {k: v for k, v in f.items() if v}
     rows = await request.app.state.mkd.list_transactions(limit=PAGE, offset=offset, **params)
     return render(request, "transactions.html", sess, active="transactions", rows=[sc.view_tx(r) for r in rows],
                   f=f, offset=offset, page=PAGE, more=len(rows) >= PAGE, fetched=now_str(),
-                  statuses=sc.TX_STATUS, risks=sc.RISK_LEVELS, qs="&".join(f"{k}={v}" for k, v in params.items()))
+                  statuses=sc.TX_STATUS, risks=sc.RISK_LEVELS, qs=urlencode(params), filter_error=filter_error)
 
 
 @router.get("/alerts")
@@ -90,8 +97,7 @@ async def alerts_page(request: Request, status: str | None = None, severity: str
     rows = await request.app.state.mkd.list_alerts(limit=PAGE, offset=offset, **params)
     return render(request, "alerts.html", sess, active="alerts", rows=[sc.view_alert(r) for r in rows], f=f,
                   offset=offset, page=PAGE, more=len(rows) >= PAGE, fetched=now_str(),
-                  statuses=sc.ALERT_STATUS, severities=sc.SEVERITIES,
-                  qs="&".join(f"{k}={v}" for k, v in params.items()))
+                  statuses=sc.ALERT_STATUS, severities=sc.SEVERITIES, qs=urlencode(params))
 
 
 # ------------------------------------------------------------------ gestión: tarjetas virtuales
@@ -111,13 +117,16 @@ async def review_virtual(request: Request, csrf_token: str = Form(""), usage_typ
     if errors:
         return render(request, "new_card.html", sess, status=400, active="cards", review=False, values=raw,
                       errors=errors)
-    return render(request, "new_card.html", sess, active="cards", review=True, values=raw, errors=[], clean=clean)
+    idem_nonce = issue_nonce(sess, "create_virtual")
+    return render(request, "new_card.html", sess, active="cards", review=True, values=raw, errors=[], clean=clean,
+                  idem_nonce=idem_nonce)
 
 
 @router.post("/virtual-cards/create")
-async def create_virtual(request: Request, csrf_token: str = Form(""), usage_type: str = Form(""),
-                         limit: str = Form(""), expires_in_days: str = Form(""), allowed_mcc: str = Form(""),
-                         merchant_restriction: str = Form(""), sess=Depends(manage_access)):
+async def create_virtual(request: Request, csrf_token: str = Form(""), idem_nonce: str = Form(""),
+                         usage_type: str = Form(""), limit: str = Form(""), expires_in_days: str = Form(""),
+                         allowed_mcc: str = Form(""), merchant_restriction: str = Form(""),
+                         sess=Depends(manage_access)):
     check_csrf(request, sess, csrf_token)
     clean, errors = sc.validate_virtual({"usage_type": usage_type, "limit": limit,
                                          "expires_in_days": expires_in_days, "allowed_mcc": allowed_mcc,
@@ -126,6 +135,9 @@ async def create_virtual(request: Request, csrf_token: str = Form(""), usage_typ
     if errors:
         flash(sess, "error", "Los datos de la tarjeta no son válidos. No se ha creado ninguna tarjeta.")
         return RedirectResponse("/virtual-cards/new", 303)
+    if not consume_nonce(sess, "create_virtual", idem_nonce):
+        flash(sess, "error", "Esta operación ya fue enviada. Comprueba el listado de tarjetas antes de reintentar.")
+        return RedirectResponse("/cards", 303)
     try:
         await request.app.state.mkd.create_virtual(sc.build_virtual_payload(clean))
     except MKDRejected as e:
@@ -144,28 +156,30 @@ async def create_virtual(request: Request, csrf_token: str = Form(""), usage_typ
     return RedirectResponse("/cards", 303)
 
 
-# ------------------------------------------------------------------ gestión: bloquear / desbloquear / revocar
+# ------------------------------------------------------------------ gestión: desbloquear / revocar
 @router.get("/cards/{card_id}/{action}")
 async def confirm_action(request: Request, card_id: str, action: str, sess=Depends(manage_access)):
     if action not in ACTIONS:
         raise HTTPException(404)
     card = await _find_card(request, card_id)
-    problem = _problem(action, card, request.app.state.settings)
+    problem = _problem(action, card)
     if problem:
         flash(sess, "error", problem)
         return RedirectResponse("/cards", 303)
-    return render(request, "confirm.html", sess, active="cards", card=card, action=action, label=ACTIONS[action])
+    idem_nonce = issue_nonce(sess, f"action:{card['id']}:{action}")
+    return render(request, "confirm.html", sess, active="cards", card=card, action=action, label=ACTIONS[action],
+                  idem_nonce=idem_nonce)
 
 
 @router.post("/cards/{card_id}/{action}")
 async def run_action(request: Request, card_id: str, action: str, csrf_token: str = Form(""),
-                     reason: str = Form(""), sess=Depends(manage_access)):
+                     idem_nonce: str = Form(""), reason: str = Form(""), sess=Depends(manage_access)):
     check_csrf(request, sess, csrf_token)
     if action not in ACTIONS:
         raise HTTPException(404)
     mkd = request.app.state.mkd
     card = await _find_card(request, card_id)
-    problem = _problem(action, card, request.app.state.settings)
+    problem = _problem(action, card)
     if problem:
         flash(sess, "error", problem)
         return RedirectResponse("/cards", 303)
@@ -173,15 +187,16 @@ async def run_action(request: Request, card_id: str, action: str, csrf_token: st
     if action == "unblock" and not 3 <= len(reason) <= 280:
         flash(sess, "error", "Indica un motivo de entre 3 y 280 caracteres.")
         return RedirectResponse(f"/cards/{card['id']}/unblock", 303)
+    if not consume_nonce(sess, f"action:{card['id']}:{action}", idem_nonce):
+        flash(sess, "error", "Esta operación ya fue enviada. Comprueba el estado de la tarjeta antes de reintentar.")
+        return RedirectResponse("/cards", 303)
     user = sess.data["user"]["username"]
     name = f"{action}_card"
     try:
         if action == "revoke":
             await mkd.revoke(card["id"])
-        elif action == "unblock":
-            await mkd.unblock(card["id"], reason)
         else:
-            await mkd.block(card["id"])
+            await mkd.unblock(card["id"], reason)
     except MKDRejected as e:
         audit.event("manage_operation", user, name, "rejected", card=card["id"], status=e.status)
         flash(sess, "error", f"No se ha realizado la operación. {e.user_message}")
@@ -198,7 +213,7 @@ async def run_action(request: Request, card_id: str, action: str, csrf_token: st
             state = sc.view_card(await mkd.get_card(card["id"]))["status"] or "no disponible"
         except MKDError:
             state = "no disponible"
-        done = {"revoke": "Tarjeta revocada.", "block": "Tarjeta bloqueada.",
+        done = {"revoke": "Tarjeta revocada.",
                 "unblock": "Solicitud de desbloqueo enviada a MKD Fintech."}[action]
         flash(sess, "ok", f"{done} Estado actual en MKD Fintech: {state}.")
     return RedirectResponse("/cards", 303)

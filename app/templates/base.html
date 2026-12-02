@@ -4,15 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Banca{% endblock %} - Banca DEE</title>
+<link rel="icon" href="/static/brand.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="/">Banca DEE</a>
+  <a class="brand" href="/">
+    <img src="/static/brand.svg" alt="" width="28" height="28">
+    <span>Banca DEE<span class="brand-sub">Portal Financiero</span></span>
+  </a>
   {% if user %}
   <div class="who">
-    <span class="name">{{ user.name or user.username }}</span>
-    <span class="chip">{{ 'Gestión' if can_manage else 'Consulta' }}</span>
+    <a class="who-link" href="/perfil" title="Ver rol y permisos">{{ user.name or user.username }}</a>
+    <span class="chip{% if can_manage %} manage{% endif %}">{{ role_name }}</span>
     <form method="post" action="/auth/logout">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
       <button class="linkbtn" type="submit">Cerrar sesión</button>
@@ -21,16 +25,21 @@
   {% endif %}
 </header>
 {% if user %}
-<nav class="tabs" aria-label="Secciones">
-  <a href="/cards" {% if active == 'cards' %}aria-current="page"{% endif %}>Tarjetas</a>
-  <a href="/transactions" {% if active == 'transactions' %}aria-current="page"{% endif %}>Movimientos</a>
-  <a href="/alerts" {% if active == 'alerts' %}aria-current="page"{% endif %}>Alertas</a>
-</nav>
+<div class="tabs-wrap">
+  <nav class="tabs" aria-label="Secciones">
+    <a href="/cards" {% if active == 'cards' %}aria-current="page"{% endif %}>Tarjetas</a>
+    <a href="/transactions" {% if active == 'transactions' %}aria-current="page"{% endif %}>Movimientos</a>
+    <a href="/alerts" {% if active == 'alerts' %}aria-current="page"{% endif %}>Alertas</a>
+  </nav>
+</div>
 {% endif %}
 <main>
-{% if dev %}<div class="flash error" role="note">Modo desarrollo local: sin Keycloak. No usar en producción ni para evidencias.</div>{% endif %}
+{% if dev %}<div class="flash warn" role="note">Modo desarrollo local: sin Keycloak. No usar en producción ni para evidencias.</div>{% endif %}
 {% if flash %}<div class="flash {{ flash.kind }}" role="status">{{ flash.text }}</div>{% endif %}
 {% block content %}{% endblock %}
 </main>
+<footer class="foot">
+  Banca DEE · Sesión protegida en servidor · Integración MKD Fintech
+</footer>
 </body>
 </html>

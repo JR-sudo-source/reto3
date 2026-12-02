@@ -1,11 +1,15 @@
 {% extends "base.html" %}
 {% block title %}Crear tarjeta virtual{% endblock %}
 {% block content %}
-<section class="narrow">
+<section class="narrow card-box">
 <h1>Crear tarjeta virtual</h1>
+<ol class="steps" aria-label="Progreso">
+  <li{% if not review %} class="current"{% endif %}>1. Configurar datos</li>
+  <li{% if review %} class="current"{% endif %}>2. Revisar y confirmar</li>
+</ol>
 {% if errors %}<div class="flash error" role="alert"><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
 {% if review %}
-  <p>Se creará una tarjeta virtual con estos datos. Confirma para enviarla a MKD Fintech.</p>
+  <p class="status-lead">Se creará una tarjeta virtual con estos datos. Confirma para enviarla a MKD Fintech.</p>
   <dl class="facts">
     <dt>Tipo</dt><dd>{{ 'Permanente' if clean.usage_type == 'PERMANENT' else 'Un solo uso' }}</dd>
     <dt>Límite</dt><dd class="num">{{ clean.limit }}</dd>
@@ -15,6 +19,7 @@
   </dl>
   <form method="post" action="/virtual-cards/create">
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <input type="hidden" name="idem_nonce" value="{{ idem_nonce }}">
     <input type="hidden" name="usage_type" value="{{ values.usage_type }}">
     <input type="hidden" name="limit" value="{{ values.limit }}">
     <input type="hidden" name="expires_in_days" value="{{ values.expires_in_days }}">
@@ -26,19 +31,22 @@
 {% else %}
   <form method="post" action="/virtual-cards/review">
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
-    <label class="field">Tipo
+    <label class="field">Tipo de tarjeta
       <select name="usage_type" required>
         <option value="PERMANENT" {% if values.usage_type == 'PERMANENT' %}selected{% endif %}>Permanente (máximo una activa)</option>
         <option value="SINGLE_USE" {% if values.usage_type == 'SINGLE_USE' %}selected{% endif %}>Un solo uso</option>
       </select></label>
-    <label class="field">Límite (hasta 5000)
-      <input name="limit" inputmode="decimal" required value="{{ values.limit or '' }}"></label>
-    <label class="field">Días de validez (opcional; máximo 90 en un solo uso)
-      <input name="expires_in_days" inputmode="numeric" value="{{ values.expires_in_days or '' }}"></label>
-    <label class="field">MCC permitido (opcional, 4 dígitos)
-      <input name="allowed_mcc" inputmode="numeric" maxlength="4" value="{{ values.allowed_mcc or '' }}"></label>
+    <label class="field">Límite
+      <input name="limit" inputmode="decimal" required placeholder="Ej. 250.00" value="{{ values.limit or '' }}">
+      <span class="hint">Importe mayor que 0 y hasta 5000 (máximo 2 decimales).</span></label>
+    <label class="field">Días de validez (opcional)
+      <input name="expires_in_days" inputmode="numeric" placeholder="Ej. 30" value="{{ values.expires_in_days or '' }}">
+      <span class="hint">Entre 1 y 1095 días (máximo 90 para tarjetas de un solo uso).</span></label>
+    <label class="field">MCC permitido (opcional)
+      <input name="allowed_mcc" inputmode="numeric" maxlength="4" placeholder="Ej. 5411" value="{{ values.allowed_mcc or '' }}">
+      <span class="hint">Código de categoría de comercio de exactamente 4 dígitos.</span></label>
     <label class="field">Comercio permitido (opcional)
-      <input name="merchant_restriction" maxlength="120" value="{{ values.merchant_restriction or '' }}"></label>
+      <input name="merchant_restriction" maxlength="120" placeholder="Nombre del comercio" value="{{ values.merchant_restriction or '' }}"></label>
     <p class="actions"><button class="btn primary" type="submit">Revisar</button>
     <a class="btn" href="/cards">Cancelar</a></p>
   </form>

@@ -128,8 +128,3 @@ class MKDClient:
 
     async def unblock(self, card_id: str, reason: str) -> dict:
         return await self._request("POST", f"/cards/{card_id}/unblock-requests", json={"reason": reason})
-
-    async def block(self, card_id: str) -> dict:
-        if not self._s.mkd_block_path:
-            raise MKDRejected("La API de MKD Fintech entregada no ofrece una operación de bloqueo configurada.")
-        return await self._request("POST", self._s.mkd_block_path.format(id=card_id))

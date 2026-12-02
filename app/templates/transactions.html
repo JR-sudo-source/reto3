@@ -3,27 +3,38 @@
 {% block title %}Movimientos{% endblock %}
 {% block content %}
 <div class="head">
-  <h1>Movimientos</h1>
-  <p class="meta">Actualizado el {{ fetched }}. <a href="/transactions?{{ qs }}">Actualizar</a></p>
+  <div class="head-title">
+    <h1>Movimientos</h1>
+    <p class="meta">Actualizado el {{ fetched }} · <a href="/transactions{% if qs %}?{{ qs }}{% endif %}">Actualizar</a></p>
+  </div>
 </div>
 <form class="filters" method="get" action="/transactions">
   <label>Estado <select name="status"><option value="">Todos</option>{% for s in statuses %}<option value="{{ s }}" {% if f.status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></label>
   <label>Riesgo <select name="risk_level"><option value="">Todos</option>{% for s in risks %}<option value="{{ s }}" {% if f.risk_level == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></label>
   <label>Desde <input type="date" name="from" value="{{ f['from'] or '' }}"></label>
   <label>Hasta <input type="date" name="to" value="{{ f['to'] or '' }}"></label>
-  <button class="btn" type="submit">Filtrar</button>
+  <button class="btn primary" type="submit">Filtrar</button>
+  {% if qs %}<a class="btn ghost" href="/transactions">Limpiar</a>{% endif %}
 </form>
+{% if filter_error %}<div class="flash error" role="alert">{{ filter_error }}</div>{% endif %}
 {% if not rows %}
 <p class="empty">No hay movimientos que coincidan con la consulta.</p>
 {% else %}
 <div class="scroll"><table>
 <thead><tr><th>Fecha</th><th>Importe</th><th>Comercio o descripción</th><th>Estado</th><th>Riesgo</th></tr></thead>
 <tbody>{% for t in rows %}<tr>
-  <td>{{ val(t.date) }}</td><td class="num">{{ val(t.amount) }}</td><td>{{ val(t.merchant) }}</td>
-  <td>{{ badge(t.status) }}</td><td>{{ val(t.risk) }}</td></tr>{% endfor %}</tbody></table></div>
+  <td class="num">{{ val(t.date) }}</td>
+  <td class="num">{{ val(t.amount) }}</td>
+  <td>{{ val(t.merchant) }}</td>
+  <td>{{ badge(t.status) }}</td>
+  <td>{{ val(t.risk) }}</td>
+</tr>{% endfor %}</tbody></table></div>
 {% endif %}
-<p class="pager">
-  {% if offset > 0 %}<a href="/transactions?offset={{ [offset - page, 0]|max }}{% if qs %}&amp;{{ qs }}{% endif %}">Anteriores</a>{% endif %}
-  {% if more %}<a href="/transactions?offset={{ offset + page }}{% if qs %}&amp;{{ qs }}{% endif %}">Siguientes</a>{% endif %}
-</p>
+{% if offset > 0 or more %}
+<nav class="pager" aria-label="Paginación">
+  <div>{% if offset > 0 %}<a class="btn" href="/transactions?offset={{ [offset - page, 0]|max }}{% if qs %}&amp;{{ qs }}{% endif %}">Anteriores</a>{% endif %}</div>
+  <span class="pager-info">Mostrando desde registro {{ offset + 1 }}</span>
+  <div>{% if more %}<a class="btn" href="/transactions?offset={{ offset + page }}{% if qs %}&amp;{{ qs }}{% endif %}">Siguientes</a>{% endif %}</div>
+</nav>
+{% endif %}
 {% endblock %}

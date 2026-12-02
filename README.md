@@ -45,7 +45,6 @@ Alternativa recomendada: app en `127.0.0.1:8443` y nginx delante (`deploy/nginx-
 | `MKD_BASE_URL` | `https://banco.passerlabs.com/api/v1` |
 | `MKD_CLIENT_ID` / `MKD_CLIENT_SECRET` | Credenciales del grupo |
 | `MKD_WEBHOOK_SECRET` | Reservado: esta versión no recibe webhooks |
-| `MKD_BLOCK_PATH` | Ruta de bloqueo si la API la ofrece, p. ej. `/cards/{id}/block`. Vacío = no disponible |
 | `CA_BUNDLE` | CA de laboratorio (PEM) para validar el certificado de Keycloak; nunca se desactiva la validación |
 | `MKD_CA_BUNDLE` | Solo si MKD usara una CA privada; vacío = CA públicas del sistema |
 | `COOKIE_SECURE` | `true` en cualquier entorno con HTTPS (por defecto) |
@@ -59,11 +58,31 @@ Alternativa recomendada: app en `127.0.0.1:8443` y nginx delante (`deploy/nginx-
 2. Advanced > *Proof Key for Code Exchange Code Challenge Method* = **S256**.
 3. Valid redirect URIs: `https://banca.lab.local/auth/callback`. Valid post logout redirect URIs: `https://banca.lab.local/logged-out`.
    Web origins vacío. Sin comodines.
-4. Roles de cliente `consulta` y `gestion`. Asignarlos a **grupos** (mapeados desde LDAP), no a usuarios sueltos.
-   El rol `admin_tecnico` de Keycloak/servidor no debe incluir `consulta` ni `gestion` (separación de funciones).
+4. Roles de cliente `consulta` y `gestion`. Mapear en Keycloak desde grupos LDAP:
+   - `finanzas-consulta` → `banca:consulta` (solo lectura de tarjetas, movimientos y alertas).
+   - `finanzas-tarjetas` → `banca:gestion` (lectura + crear/revocar tarjeta virtual y solicitar desbloqueo).
+   - Los grupos de calidad (`calidad-usuario`, `calidad-responsable`, `calidad-ambito-*`, `calidad-resp-calidad`, `calidad-admin-tecnico`) y los usuarios sin grupo (`don.nadie`) **no reciben ningún rol** en `banca`; la app deniega el acceso por defecto (`403 Sin acceso`) con opción de cambiar de usuario.
+   - Los perfiles y ámbitos de QualityHub (`Usuario`, `Responsable`, `Responsable de Calidad`, `Administrador técnico`) se asignan dentro de WordPress, nunca desde Keycloak/LDAP.
 5. Client scopes > `banca-dedicated` > Add mapper > *User Client Role* (client id `banca`, **Add to ID token** y **Add to access token** activados).
 6. (Opcional, SSO entre apps) *Backchannel logout URL* en el cliente de calidad para cerrar su sesión al salir de banca.
 7. Keycloak > LDAP federation con **LDAPS** o StartTLS y validación de certificado (truststore con la CA).
+
+## Matriz de usuarios de laboratorio
+
+Los nombres identifican las cuentas de prueba de LDAP. La banca solo consume los roles de cliente `banca` emitidos por Keycloak; no consulta nombres ni grupos LDAP. QualityHub asigna sus roles y ámbitos desde WordPress.
+
+| Usuario | Grupos LDAP | Rol de banca en Keycloak | Perfil y ámbito QualityHub en WordPress |
+|---|---|---|---|
+| `fulano.consultas` | `finanzas-consulta` | `consulta` | Ninguno |
+| `fulano.tarjetas` | `finanzas-tarjetas` | `gestion` | Ninguno |
+| `fulano.calidad` | `calidad-usuario` | Ninguno | `qh_usuario`, sin ámbito |
+| `fulano.responsable` | `calidad-responsable`, `calidad-ambito-produccion` | Ninguno | `qh_responsable`, Producción |
+| `mengano.responsable` | `calidad-responsable`, `calidad-ambito-logistica` | Ninguno | `qh_responsable`, Logística |
+| `fulano.jefecalidad` | `calidad-resp-calidad` | Ninguno | `qh_resp_calidad`, todos los ámbitos y gestión de perfiles |
+| `fulano.admin` | `calidad-admin-tecnico` | Ninguno | `qh_admin_tecnico`, mantenimiento técnico sin acceso documental |
+| `don.nadie` | Ninguno | Ninguno | Ninguno |
+
+`consulta` puede consultar tarjetas, movimientos y alertas, pero no operar. `gestion` añade crear y revocar tarjetas virtuales y solicitar el desbloqueo de la tarjeta principal. El bloqueo no forma parte de las operaciones disponibles. Cualquier otro rol carece de acceso a la banca.
 
 ## Pruebas
 ```bash
@@ -76,7 +95,8 @@ Pruebas manuales exigidas (guardar captura y resultado de cada una):
 | Sin sesión no se accede | Abrir `/cards` en ventana privada: 401 |
 | SSO entre apps | Login en banca, abrir QualityHub sin credenciales; cerrar sesión y repetir |
 | Perfil consulta no opera | Con usuario consulta: `curl -b cookie -X POST .../cards/<id>/revoke` da 403; no hay botones |
-| Gestión opera | Crear/revocar tarjeta virtual y desbloqueo; comprobar el cambio en MKD (Scalar o `GET /cards`) |
+| Gestión opera | Crear/revocar tarjeta virtual y solicitar desbloqueo; comprobar el cambio en MKD (Scalar o `GET /cards`) |
+| Sin permiso de bloqueo | Con `gestion`, el enlace de bloqueo no aparece y `GET`/`POST /cards/<id>/block` devuelve 404 |
 | Lista vacía / fallo de conexión / operación rechazada | Filtro sin resultados; detener red o cambiar `MKD_BASE_URL`; crear 2.ª tarjeta PERMANENT (409) |
 | Otro ámbito | Probar un UUID de tarjeta ajeno: 404 |
 | HTTPS y certificados | `openssl s_client -connect banca.lab.local:443 -tls1_1` falla; `-tls1_2` correcto; `testssl.sh` |
@@ -99,7 +119,6 @@ Pruebas manuales exigidas (guardar captura y resultado de cada una):
 ## Supuestos a validar contra la API real
 - Nombres de campos de respuesta: se leen de forma tolerante (`schemas.py`); si no vienen se muestra "No disponible".
 - Cuerpo de `POST /cards/virtual` (`allowed_mcc` como lista): solo en `build_virtual_payload` (`schemas.py`).
-- **Bloqueo de tarjeta principal**: no figura en el test entregado. Configura `MKD_BLOCK_PATH` si existe; si no,
-  documenta la limitación. El desbloqueo es una *solicitud* (`unblock-requests`) y la app lo indica así.
+- El desbloqueo es una *solicitud* (`unblock-requests`) y la app lo indica así. La banca no implementa bloqueo de tarjetas.
 - No se implementan `authorize` ni `acknowledge` (no exigidos). No se reciben webhooks.
 - Rate limiting y bloqueo por intentos se delegan a Keycloak/proxy.

@@ -4,6 +4,7 @@ import json
 import logging
 import os
 from datetime import datetime, timezone
+from logging.handlers import RotatingFileHandler
 
 _logger = logging.getLogger("audit")
 _FORBIDDEN_KEYS = {"token", "secret", "password", "pan", "number", "cvv", "authorization", "id_token"}
@@ -11,7 +12,7 @@ _FORBIDDEN_KEYS = {"token", "secret", "password", "pan", "number", "cvv", "autho
 
 def setup(path: str) -> None:
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    handler = logging.FileHandler(path, encoding="utf-8")
+    handler = RotatingFileHandler(path, maxBytes=5_000_000, backupCount=5, encoding="utf-8")
     handler.setFormatter(logging.Formatter("%(message)s"))
     _logger.handlers[:] = [handler]
     _logger.setLevel(logging.INFO)

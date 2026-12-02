@@ -1,12 +1,13 @@
 import logging
+from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
-from contextlib import asynccontextmanager
 
 from . import audit
 from .config import Settings
@@ -24,9 +25,23 @@ def create_app(settings: Settings | None = None, mkd=None, store=None, oidc=None
     settings = settings or Settings()
     audit.setup(settings.audit_log)
     if settings.dev_login_role:  # el modo desarrollo solo se permite en localhost y con un rol válido
-        local = settings.base_origin.startswith(("http://localhost", "http://127.0.0.1"))
-        if not local or settings.dev_login_role not in (settings.role_consulta, settings.role_gestion):
-            raise RuntimeError("DEV_LOGIN_ROLE solo se admite con APP_BASE_URL en localhost y un rol válido")
+        try:
+            base_url = urlsplit(settings.app_base_url)
+            local = (
+                base_url.scheme in {"http", "https"}
+                and base_url.hostname in {"localhost", "127.0.0.1", "::1"}
+            )
+        except ValueError:
+            base_url = None
+            local = False
+        if (
+            not local
+            or settings.dev_login_role not in (settings.role_consulta, settings.role_gestion)
+            or (base_url is not None and base_url.scheme == "http" and settings.cookie_secure)
+        ):
+            raise RuntimeError(
+                "DEV_LOGIN_ROLE solo se admite en localhost/loopback, con cookies compatibles y un rol válido"
+            )
         log.warning("MODO DESARROLLO ACTIVO: inicio de sesión sin Keycloak")
 
     @asynccontextmanager
@@ -41,7 +56,7 @@ def create_app(settings: Settings | None = None, mkd=None, store=None, oidc=None
     app.state.store = store or SessionStore(settings.session_db, settings.session_idle_minutes,
                                             settings.session_max_hours)
     app.state.mkd = mkd or MKDClient(settings)
-    app.state.oidc = oidc or OIDCClient(settings)
+    app.state.oidc = oidc or OIDCClient(settings, jti_store=app.state.store)
     app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
     app.include_router(auth.router)
     app.include_router(views.router)

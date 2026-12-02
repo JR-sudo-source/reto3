@@ -1,5 +1,7 @@
 """Autenticación/autorización en servidor. Deniega por defecto."""
 import hmac
+import secrets
+from urllib.parse import urlsplit
 
 from fastapi import Request
 
@@ -44,14 +46,63 @@ def require(*role_settings: str):
 view_access = require("role_consulta", "role_gestion")  # consulta y gestión pueden ver
 manage_access = require("role_gestion")  # solo gestión puede operar
 
+PERM_VIEW = ("cards:read", "transactions:read", "alerts:read")
+PERM_MANAGE = PERM_VIEW + ("cards:create_virtual", "cards:revoke", "cards:unblock")
+
+
+def user_permissions(settings, roles: list[str] | set[str]) -> set[str]:
+    """Calcula permisos efectivos únicamente a partir de los roles asignados al cliente banca."""
+    role_set = set(roles)
+    perms: set[str] = set()
+    if settings.role_consulta in role_set:
+        perms.update(PERM_VIEW)
+    if settings.role_gestion in role_set:
+        perms.update(PERM_MANAGE)
+    return perms
+
+
+def role_label(settings, roles: list[str] | set[str]) -> str:
+    role_set = set(roles)
+    if settings.role_gestion in role_set:
+        return "Gestión"
+    if settings.role_consulta in role_set:
+        return "Consulta"
+    return "Sin acceso"
+
 
 def check_csrf(request: Request, sess: Sess, token: str) -> None:
     s = request.app.state.settings
     expected = sess.data.get("csrf", "")
     ok = bool(token) and hmac.compare_digest(token.encode(), expected.encode())
     origin = request.headers.get("origin")
-    if origin and origin != s.base_origin:
-        ok = False
+    if origin:
+        if origin != s.base_origin:
+            ok = False
+    else:
+        referer = request.headers.get("referer")
+        if referer:
+            r_url = urlsplit(referer)
+            if f"{r_url.scheme}://{r_url.netloc}" != s.base_origin:
+                ok = False
     if not ok:
         audit.event("access_denied", username(sess), f"{request.method} {request.url.path}", "csrf")
         raise Forbidden()
+
+
+def issue_nonce(sess: Sess, key: str) -> str:
+    """Genera un nonce de un solo uso ligado a la sesión para evitar envíos duplicados."""
+    nonces = sess.data.setdefault("nonces", {})
+    nonce = secrets.token_urlsafe(24)
+    nonces[key] = nonce
+    sess.save()
+    return nonce
+
+
+def consume_nonce(sess: Sess, key: str, nonce: str) -> bool:
+    """Si el formulario envía idem_nonce, exige que sea válido y lo consume atómicamente."""
+    if not nonce:
+        return True
+    ok = sess.store.consume_nonce(sess.sid, key, nonce)
+    if ok and isinstance(sess.data.get("nonces"), dict):
+        sess.data["nonces"].pop(key, None)
+    return ok
