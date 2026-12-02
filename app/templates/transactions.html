@@ -2,6 +2,7 @@
 {% from "_macros.html" import val, badge %}
 {% block title %}Movimientos{% endblock %}
 {% block content %}
+{# Los filtros se envían como query parameters; la ruta valida sus valores antes de llamar a MKD. #}
 <div class="head">
   <div class="head-title">
     <h1>Movimientos</h1>
@@ -20,6 +21,7 @@
 {% if not rows %}
 <p class="empty">No hay movimientos que coincidan con la consulta.</p>
 {% else %}
+{# Cada fila ya viene normalizada por Python para esta tabla. #}
 <div class="scroll"><table>
 <thead><tr><th>Fecha</th><th>Importe</th><th>Comercio o descripción</th><th>Estado</th><th>Riesgo</th></tr></thead>
 <tbody>{% for t in rows %}<tr>
@@ -31,6 +33,7 @@
 </tr>{% endfor %}</tbody></table></div>
 {% endif %}
 {% if offset > 0 or more %}
+{# Los botones avanzan o retroceden en bloques de registros sin perder los filtros. #}
 <nav class="pager" aria-label="Paginación">
   <div>{% if offset > 0 %}<a class="btn" href="/transactions?offset={{ [offset - page, 0]|max }}{% if qs %}&amp;{{ qs }}{% endif %}">Anteriores</a>{% endif %}</div>
   <span class="pager-info">Mostrando desde registro {{ offset + 1 }}</span>

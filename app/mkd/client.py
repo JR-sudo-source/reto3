@@ -7,20 +7,28 @@ import httpx
 
 
 class MKDError(Exception):
+    """Error general del servicio MKD con un mensaje seguro para mostrar al usuario."""
+
     def __init__(self, user_message: str, status: int | None = None):
         super().__init__(user_message)
         self.user_message, self.status = user_message, status
 
 
 class MKDUnavailable(MKDError):
+    """Indica que el servicio MKD no está disponible o no respondió a tiempo."""
+
     pass
 
 
 class MKDAuthError(MKDError):
+    """Indica que las credenciales de servidor no fueron aceptadas por MKD."""
+
     pass
 
 
 class MKDRejected(MKDError):
+    """Indica que MKD recibió la petición, pero la rechazó por sus reglas."""
+
     pass
 
 
@@ -35,6 +43,7 @@ REJECT = {
 
 
 def _json(r: httpx.Response):
+    """Convierte la respuesta a JSON; avisa si el servicio devolvió datos inesperados."""
     if not r.content:
         return {}
     try:
@@ -44,6 +53,7 @@ def _json(r: httpx.Response):
 
 
 def _items(data) -> list:
+    """Extrae una lista aunque distintas versiones de la API usen envoltorios diferentes."""
     if isinstance(data, list):
         return data
     if isinstance(data, dict):
@@ -54,6 +64,8 @@ def _items(data) -> list:
 
 
 class MKDClient:
+    """Cliente servidor-a-servidor: guarda credenciales y token fuera del navegador."""
+
     def __init__(self, settings, transport=None):
         self._s = settings
         self._http = httpx.AsyncClient(
@@ -62,9 +74,11 @@ class MKDClient:
         self._token, self._exp, self._lock = None, 0.0, asyncio.Lock()
 
     async def aclose(self):
+        """Cierra la conexión HTTP cuando se apaga la aplicación."""
         await self._http.aclose()
 
     async def _get_token(self, force: bool = False) -> str:
+        """Obtiene o renueva el token de MKD; el candado evita renovaciones simultáneas."""
         async with self._lock:
             if not force and self._token and time.time() < self._exp - 30:
                 return self._token
@@ -88,6 +102,7 @@ class MKDClient:
             return token
 
     async def _request(self, method: str, path: str, *, json=None, params=None):
+        """Envía una petición autenticada y convierte fallos técnicos en errores entendibles."""
         for attempt in (0, 1):
             token = await self._get_token(force=attempt == 1)
             try:
@@ -108,23 +123,30 @@ class MKDClient:
 
     # --- lectura ---
     async def list_cards(self) -> list:
+        """Lee las tarjetas que pertenecen a las credenciales configuradas para el grupo."""
         return _items(await self._request("GET", "/cards"))
 
     async def get_card(self, card_id: str) -> dict:
+        """Vuelve a consultar una tarjeta después de realizar una operación."""
         return await self._request("GET", f"/cards/{card_id}")
 
     async def list_transactions(self, **params) -> list:
+        """Lee movimientos aplicando filtros y paginación."""
         return _items(await self._request("GET", "/transactions", params=params))
 
     async def list_alerts(self, **params) -> list:
+        """Lee alertas aplicando filtros y paginación."""
         return _items(await self._request("GET", "/alerts", params=params))
 
     # --- gestión ---
     async def create_virtual(self, payload: dict) -> dict:
+        """Solicita a MKD crear una tarjeta virtual con los datos ya validados."""
         return await self._request("POST", "/cards/virtual", json=payload)
 
     async def revoke(self, card_id: str) -> dict:
+        """Solicita a MKD revocar una tarjeta virtual."""
         return await self._request("POST", f"/cards/{card_id}/revoke")
 
     async def unblock(self, card_id: str, reason: str) -> dict:
+        """Envía una solicitud de desbloqueo con el motivo indicado."""
         return await self._request("POST", f"/cards/{card_id}/unblock-requests", json={"reason": reason})

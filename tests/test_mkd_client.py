@@ -1,3 +1,4 @@
+"""Pruebas del cliente de MKD: respuestas, errores y datos que se muestran."""
 import asyncio
 
 import httpx
@@ -11,10 +12,12 @@ BASE = "https://banco.test/api/v1"
 
 
 def run(coro):
+    """Ejecuta una operación asíncrona dentro de una prueba normal."""
     return asyncio.run(coro)
 
 
 def test_lista_vacia(settings):
+    """Una respuesta válida sin tarjetas se interpreta como una lista vacía."""
     async def go():
         c = MKDClient(settings)
         with respx.mock(base_url=BASE) as m:
@@ -25,6 +28,7 @@ def test_lista_vacia(settings):
 
 
 def test_409_es_rechazo_comprensible(settings):
+    """El detalle privado que envía MKD no se filtra en el mensaje mostrado."""
     async def go():
         c = MKDClient(settings)
         with respx.mock(base_url=BASE) as m:
@@ -37,6 +41,7 @@ def test_409_es_rechazo_comprensible(settings):
 
 
 def test_sin_conexion(settings):
+    """Un fallo de red se convierte en un error de servicio no disponible."""
     async def go():
         c = MKDClient(settings)
         with respx.mock(base_url=BASE) as m:
@@ -47,6 +52,7 @@ def test_sin_conexion(settings):
 
 
 def test_token_caducado_se_renueva_una_vez(settings):
+    """Ante un 401 se pide un token nuevo y se repite la consulta una sola vez."""
     async def go():
         c = MKDClient(settings)
         with respx.mock(base_url=BASE) as m:
@@ -58,12 +64,14 @@ def test_token_caducado_se_renueva_una_vez(settings):
 
 
 def test_enmascarado_y_datos_ausentes():
+    """Se muestran solo los últimos cuatro dígitos y no se inventan datos ausentes."""
     assert sc.mask_card({"number": "4111 1111 1111 1234"}) == "•••• 1234"
     assert sc.mask_card({}) is None
     assert sc.view_tx({})["amount"] is None  # no se inventan valores
 
 
 def test_validacion_tarjeta_virtual():
+    """Los ejemplos aceptados y rechazados respetan límites de negocio del formulario."""
     ok, err = sc.validate_virtual({"usage_type": "SINGLE_USE", "limit": "5000", "expires_in_days": "90"})
     assert ok and not err
     for bad in ({"usage_type": "SINGLE_USE", "limit": "0"}, {"usage_type": "SINGLE_USE", "limit": "5001"},
@@ -74,6 +82,7 @@ def test_validacion_tarjeta_virtual():
 
 
 def test_tarjeta_con_formato_real_de_la_api():
+    """Los nombres reales de MKD se traducen al formato usado por la interfaz."""
     v = sc.view_card({"id": "ABC", "type": "VIRTUAL", "status": "USED", "masked_pan": "**** **** **** 2090",
                       "credit_limit": "100.50", "available_limit": "95.50", "is_single_use": True})
     assert v["masked"] == "•••• 2090" and v["usage"] == "SINGLE_USE" and v["limit"] == "100.50"

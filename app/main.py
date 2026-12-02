@@ -1,3 +1,4 @@
+"""Arranque de Banca DEE: conecta las rutas web con autenticación, sesiones y MKD."""
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -22,6 +23,10 @@ log = logging.getLogger("app")
 
 
 def create_app(settings: Settings | None = None, mkd=None, store=None, oidc=None) -> FastAPI:
+    """Construye la aplicación y conecta configuración, servicios externos y rutas.
+
+    Los parámetros opcionales permiten sustituir los servicios reales por versiones de prueba.
+    """
     settings = settings or Settings()
     audit.setup(settings.audit_log)
     if settings.dev_login_role:  # el modo desarrollo solo se permite en localhost y con un rol válido
@@ -46,6 +51,7 @@ def create_app(settings: Settings | None = None, mkd=None, store=None, oidc=None
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        """Limpia sesiones caducadas al arrancar y cierra conexiones al apagar."""
         app.state.store.purge()
         yield
         await app.state.mkd.aclose()
@@ -63,6 +69,7 @@ def create_app(settings: Settings | None = None, mkd=None, store=None, oidc=None
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
+        """Añade cabeceras que limitan contenido, caché y uso dentro de otros sitios."""
         resp = await call_next(request)
         h = resp.headers
         h["Content-Security-Policy"] = ("default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; "
@@ -78,7 +85,9 @@ def create_app(settings: Settings | None = None, mkd=None, store=None, oidc=None
             h["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         return resp
 
-    # ---- errores: mensajes genéricos, sin trazas ni datos internos
+    # Cada manejador convierte un error técnico en una respuesta apropiada para el usuario.
+    # No se envían detalles internos del servidor a la página.
+    # Sin sesión se pide entrar; con sesión pero sin permiso se responde con acceso denegado.
     @app.exception_handler(NeedLogin)
     async def _need_login(request, exc):
         return error_page(request, 401, "Sesión no iniciada o caducada",
@@ -88,6 +97,7 @@ def create_app(settings: Settings | None = None, mkd=None, store=None, oidc=None
     async def _forbidden(request, exc):
         return error_page(request, 403, "Acción no permitida", "Tu perfil no permite realizar esta acción.")
 
+    # Los fallos de servicios externos se separan de los errores internos de la aplicación.
     @app.exception_handler(MKDUnavailable)
     async def _unavailable(request, exc):
         return error_page(request, 503, "MKD Fintech no responde",
@@ -131,4 +141,5 @@ def create_app(settings: Settings | None = None, mkd=None, store=None, oidc=None
 
 
 def app_factory() -> FastAPI:  # uvicorn app.main:app_factory --factory
+    """Punto de entrada que Uvicorn usa para crear la aplicación en producción."""
     return create_app()

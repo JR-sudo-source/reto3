@@ -2,6 +2,7 @@
 {% from "_macros.html" import val, badge, card_type %}
 {% block title %}Confirmar{% endblock %}
 {% block content %}
+{# Esta página se muestra antes de enviar una operación que cambia datos en MKD. #}
 <section class="narrow card-box">
   <h1>{{ label }}</h1>
   <p class="status-lead">Vas a ejecutar esta operación sobre la tarjeta siguiente. Revisa los datos antes de confirmar.</p>
@@ -15,6 +16,7 @@
     <dt>Estado actual</dt><dd>{{ badge(card.status) }}</dd>
   </dl>
   <form method="post" action="/cards/{{ card.id }}/{{ action }}">
+    {# CSRF protege contra formularios ajenos; idem_nonce evita repetir el mismo envío. #}
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
     <input type="hidden" name="idem_nonce" value="{{ idem_nonce }}">
     {% if action == 'unblock' %}

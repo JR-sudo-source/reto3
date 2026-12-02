@@ -1,0 +1,1 @@
+"""Funciones de autenticación, sesiones y permisos de la aplicación."""

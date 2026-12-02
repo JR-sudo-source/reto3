@@ -1,3 +1,4 @@
+"""Páginas de consulta y operaciones de banca disponibles según el rol."""
 import uuid
 from datetime import date
 from urllib.parse import urlencode
@@ -17,6 +18,7 @@ PAGE = 25
 
 
 def _uuid(value: str) -> str:
+    """Normaliza un identificador de tarjeta; uno mal formado se trata como no encontrado."""
     try:
         return str(uuid.UUID(value))
     except (ValueError, AttributeError, TypeError):
@@ -34,6 +36,7 @@ async def _find_card(request: Request, card_id: str) -> dict:
 
 
 def _problem(action: str, card: dict) -> str | None:
+    """Comprueba que la operación solicitada corresponde al tipo y estado de la tarjeta."""
     t, st = card["type"], card["status"]
     if action == "unblock" and t not in (None, "MAIN"):
         return "Solo se puede solicitar el desbloqueo de la tarjeta principal."
@@ -48,20 +51,24 @@ def _problem(action: str, card: dict) -> str | None:
 # ------------------------------------------------------------------ lectura
 @router.get("/cards")
 async def cards_page(request: Request, sess=Depends(view_access)):
+    """Muestra tarjetas devueltas por MKD para las credenciales de este grupo."""
     cards = [sc.view_card(c) for c in await request.app.state.mkd.list_cards()]
     return render(request, "cards.html", sess, active="cards", cards=cards, fetched=now_str())
 
 
 @router.get("/perfil")
 async def perfil_page(request: Request, sess=Depends(view_access)):
+    """Muestra el rol que Keycloak asignó y los permisos efectivos de la sesión."""
     return render(request, "perfil.html", sess, active="perfil")
 
 
 def _filters(value, allowed):
+    """Acepta un filtro solo si está entre los valores conocidos por la aplicación."""
     return value.upper() if value and value.upper() in allowed else None
 
 
 def _date(value):
+    """Devuelve una fecha válida en formato ISO; un valor incorrecto se ignora."""
     try:
         return date.fromisoformat(value).isoformat() if value else None
     except ValueError:
@@ -73,9 +80,11 @@ async def transactions_page(request: Request, status: str | None = None, risk_le
                             date_from: str | None = Query(None, alias="from"),
                             date_to: str | None = Query(None, alias="to"),
                             offset: int = Query(0, ge=0, le=100000), sess=Depends(view_access)):
+    """Lista movimientos filtrados y paginados; los filtros se envían a MKD."""
     parsed_from, parsed_to = _date(date_from), _date(date_to)
     filter_error = None
     if (date_from and not parsed_from) or (date_to and not parsed_to):
+        # No se envía un rango incompleto a MKD: se informa y se deja el filtro de fecha vacío.
         filter_error = "Formato de fecha no válido; se ha ignorado el filtro de fecha."
     elif parsed_from and parsed_to and parsed_from > parsed_to:
         filter_error = "La fecha 'Desde' no puede ser posterior a 'Hasta'; se ha ignorado el rango."
@@ -92,6 +101,7 @@ async def transactions_page(request: Request, status: str | None = None, risk_le
 @router.get("/alerts")
 async def alerts_page(request: Request, status: str | None = None, severity: str | None = None,
                       offset: int = Query(0, ge=0, le=100000), sess=Depends(view_access)):
+    """Lista alertas con filtros permitidos y un máximo fijo de resultados por página."""
     f = {"status": _filters(status, sc.ALERT_STATUS), "severity": _filters(severity, sc.SEVERITIES)}
     params = {k: v for k, v in f.items() if v}
     rows = await request.app.state.mkd.list_alerts(limit=PAGE, offset=offset, **params)
@@ -103,6 +113,7 @@ async def alerts_page(request: Request, status: str | None = None, severity: str
 # ------------------------------------------------------------------ gestión: tarjetas virtuales
 @router.get("/virtual-cards/new")
 async def new_virtual(request: Request, sess=Depends(manage_access)):
+    """Abre el formulario de creación; solo el rol gestion puede entrar."""
     return render(request, "new_card.html", sess, active="cards", review=False, values={}, errors=[])
 
 
@@ -110,6 +121,7 @@ async def new_virtual(request: Request, sess=Depends(manage_access)):
 async def review_virtual(request: Request, csrf_token: str = Form(""), usage_type: str = Form(""),
                          limit: str = Form(""), expires_in_days: str = Form(""), allowed_mcc: str = Form(""),
                          merchant_restriction: str = Form(""), sess=Depends(manage_access)):
+    """Valida los datos y presenta una pantalla de revisión antes de crear la tarjeta."""
     check_csrf(request, sess, csrf_token)
     raw = {"usage_type": usage_type, "limit": limit, "expires_in_days": expires_in_days,
            "allowed_mcc": allowed_mcc, "merchant_restriction": merchant_restriction}
@@ -127,6 +139,7 @@ async def create_virtual(request: Request, csrf_token: str = Form(""), idem_nonc
                          usage_type: str = Form(""), limit: str = Form(""), expires_in_days: str = Form(""),
                          allowed_mcc: str = Form(""), merchant_restriction: str = Form(""),
                          sess=Depends(manage_access)):
+    """Revalida y envía la creación a MKD; registra si se completó o falló."""
     check_csrf(request, sess, csrf_token)
     clean, errors = sc.validate_virtual({"usage_type": usage_type, "limit": limit,
                                          "expires_in_days": expires_in_days, "allowed_mcc": allowed_mcc,
@@ -135,6 +148,7 @@ async def create_virtual(request: Request, csrf_token: str = Form(""), idem_nonc
     if errors:
         flash(sess, "error", "Los datos de la tarjeta no son válidos. No se ha creado ninguna tarjeta.")
         return RedirectResponse("/virtual-cards/new", 303)
+    # Aunque el formulario ya se revisó, se validan otra vez los datos recibidos al confirmar.
     if not consume_nonce(sess, "create_virtual", idem_nonce):
         flash(sess, "error", "Esta operación ya fue enviada. Comprueba el listado de tarjetas antes de reintentar.")
         return RedirectResponse("/cards", 303)
@@ -159,6 +173,7 @@ async def create_virtual(request: Request, csrf_token: str = Form(""), idem_nonc
 # ------------------------------------------------------------------ gestión: desbloquear / revocar
 @router.get("/cards/{card_id}/{action}")
 async def confirm_action(request: Request, card_id: str, action: str, sess=Depends(manage_access)):
+    """Muestra la tarjeta y pide confirmación antes de revocar o solicitar desbloqueo."""
     if action not in ACTIONS:
         raise HTTPException(404)
     card = await _find_card(request, card_id)
@@ -174,6 +189,7 @@ async def confirm_action(request: Request, card_id: str, action: str, sess=Depen
 @router.post("/cards/{card_id}/{action}")
 async def run_action(request: Request, card_id: str, action: str, csrf_token: str = Form(""),
                      idem_nonce: str = Form(""), reason: str = Form(""), sess=Depends(manage_access)):
+    """Ejecuta una operación autorizada y vuelve a consultar el estado real en MKD."""
     check_csrf(request, sess, csrf_token)
     if action not in ACTIONS:
         raise HTTPException(404)
@@ -185,6 +201,7 @@ async def run_action(request: Request, card_id: str, action: str, csrf_token: st
         return RedirectResponse("/cards", 303)
     reason = reason.strip()
     if action == "unblock" and not 3 <= len(reason) <= 280:
+        # El motivo explica a MKD por qué se solicita reactivar la tarjeta principal.
         flash(sess, "error", "Indica un motivo de entre 3 y 280 caracteres.")
         return RedirectResponse(f"/cards/{card['id']}/unblock", 303)
     if not consume_nonce(sess, f"action:{card['id']}:{action}", idem_nonce):

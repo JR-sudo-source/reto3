@@ -8,12 +8,14 @@
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
+{# Cabecera compartida: el nombre y el usuario aparecen en todas las páginas. #}
 <header class="top">
   <a class="brand" href="/">
     <img src="/static/brand.svg" alt="" width="28" height="28">
     <span>Banca DEE<span class="brand-sub">Portal Financiero</span></span>
   </a>
   {% if user %}
+  {# Solo una sesión autenticada ve el rol y el botón protegido para cerrar sesión. #}
   <div class="who">
     <a class="who-link" href="/perfil" title="Ver rol y permisos">{{ user.name or user.username }}</a>
     <span class="chip{% if can_manage %} manage{% endif %}">{{ role_name }}</span>
@@ -25,6 +27,7 @@
   {% endif %}
 </header>
 {% if user %}
+{# La navegación solo se presenta después de iniciar sesión. #}
 <div class="tabs-wrap">
   <nav class="tabs" aria-label="Secciones">
     <a href="/cards" {% if active == 'cards' %}aria-current="page"{% endif %}>Tarjetas</a>
@@ -34,10 +37,12 @@
 </div>
 {% endif %}
 <main>
+{# Estas alertas se rellenan desde Python; el contenido de cada página va en "content". #}
 {% if dev %}<div class="flash warn" role="note">Modo desarrollo local: sin Keycloak. No usar en producción ni para evidencias.</div>{% endif %}
 {% if flash %}<div class="flash {{ flash.kind }}" role="status">{{ flash.text }}</div>{% endif %}
 {% block content %}{% endblock %}
 </main>
+{# Pie común; las páginas solo reemplazan el bloque de contenido. #}
 <footer class="foot">
   Banca DEE · Sesión protegida en servidor · Integración MKD Fintech
 </footer>

@@ -10,23 +10,30 @@ from .session import Sess
 
 
 class NeedLogin(Exception):
+    """Señala que una ruta requiere una sesión autenticada."""
+
     pass
 
 
 class Forbidden(Exception):
+    """Señala que la sesión existe, pero no tiene permiso para esta acción."""
+
     pass
 
 
 def get_sess(request: Request) -> Sess | None:
+    """Busca la sesión guardada en el servidor usando el identificador de la cookie."""
     s = request.app.state.settings
     return request.app.state.store.get(request.cookies.get(s.session_cookie))
 
 
 def username(sess: Sess | None) -> str | None:
+    """Obtiene el nombre de usuario para escribirlo en la auditoría."""
     return (sess.data.get("user") or {}).get("username") if sess else None
 
 
 def require(*role_settings: str):
+    """Crea un control de acceso que exige una sesión y al menos uno de los roles indicados."""
     async def dependency(request: Request) -> Sess:
         s = request.app.state.settings
         sess = get_sess(request)
@@ -34,6 +41,7 @@ def require(*role_settings: str):
         if sess is None or "user" not in sess.data:
             audit.event("access_denied", None, action, "no_session")
             raise NeedLogin()
+        # Los nombres se resuelven desde la configuración para permitir cambiar roles sin tocar rutas.
         allowed = {getattr(s, name) for name in role_settings}
         if not allowed & set(sess.data.get("roles", [])):
             audit.event("access_denied", username(sess), action, "role_missing")
@@ -62,6 +70,7 @@ def user_permissions(settings, roles: list[str] | set[str]) -> set[str]:
 
 
 def role_label(settings, roles: list[str] | set[str]) -> str:
+    """Devuelve el nombre legible del nivel de acceso que verá la persona."""
     role_set = set(roles)
     if settings.role_gestion in role_set:
         return "Gestión"
@@ -71,14 +80,17 @@ def role_label(settings, roles: list[str] | set[str]) -> str:
 
 
 def check_csrf(request: Request, sess: Sess, token: str) -> None:
+    """Rechaza formularios falsos comprobando token y, si existe, el sitio de origen."""
     s = request.app.state.settings
     expected = sess.data.get("csrf", "")
     ok = bool(token) and hmac.compare_digest(token.encode(), expected.encode())
     origin = request.headers.get("origin")
     if origin:
+        # Origin identifica el sitio que envió el formulario y debe ser el de esta aplicación.
         if origin != s.base_origin:
             ok = False
     else:
+        # Algunos navegadores envían Referer en lugar de Origin; se valida como alternativa.
         referer = request.headers.get("referer")
         if referer:
             r_url = urlsplit(referer)

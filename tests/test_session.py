@@ -1,3 +1,4 @@
+"""Pruebas de vencimiento, migración y cierre de las sesiones SQLite."""
 import json
 import sqlite3
 import time
@@ -6,6 +7,7 @@ from app.security.session import SessionStore
 
 
 def test_session_expira_por_inactividad_y_absoluta(tmp_path):
+    """Una sesión vence por inactividad o al superar su duración máxima."""
     db = str(tmp_path / "sess.sqlite3")
     store = SessionStore(db, idle_minutes=1, max_hours=1)
     s_idle = store.create({"user": {"username": "ana", "sub": "u1"}})
@@ -20,6 +22,7 @@ def test_session_expira_por_inactividad_y_absoluta(tmp_path):
 
 
 def test_session_migra_tabla_antigua_y_borra_por_kc(tmp_path):
+    """La base antigua se actualiza y Keycloak puede cerrar una sesión por su ID."""
     db = str(tmp_path / "legacy.sqlite3")
     conn = sqlite3.connect(db)
     conn.execute("CREATE TABLE sessions (id TEXT PRIMARY KEY, data TEXT NOT NULL, created REAL NOT NULL, last_seen REAL NOT NULL)")

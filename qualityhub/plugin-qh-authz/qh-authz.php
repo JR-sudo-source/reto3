@@ -7,17 +7,20 @@
 defined('ABSPATH') || exit;
 
 final class QH_Authz {
+    // Nombres internos para identificar documentos y guardar sus datos asociados en WordPress.
     public const CPT_DOC = 'qh_documento';
     public const META_SCOPE = 'qh_scope';
     public const META_FILE = 'qh_doc_file';
     public const META_LAST_LOGIN = 'qh_last_login';
     public const MAX_UPLOAD_BYTES = 10485760; // 10 MiB
 
+    // Estos son los únicos ámbitos documentales que puede asignar el plugin.
     public const SCOPES = [
         'produccion' => 'Producción',
         'logistica'  => 'Logística',
     ];
 
+    // Extensión y tipo real del contenido deben coincidir antes de aceptar un archivo.
     public const ALLOWED_MIMES = [
         'pdf'  => 'application/pdf',
         'txt'  => 'text/plain',
@@ -28,6 +31,7 @@ final class QH_Authz {
     ];
 
     public static function init(): void {
+        // WordPress llama a estas funciones en los momentos apropiados de una petición o activación.
         register_activation_hook(__FILE__, [self::class, 'activate']);
         add_action('init', [self::class, 'register_doc_type']);
         add_action('wp_login', [self::class, 'on_login'], 10, 2);
@@ -53,6 +57,7 @@ final class QH_Authz {
     }
 
     public static function activate(): void {
+        // Cada rol recibe capacidades concretas: "read" permite entrar, qh_* controla documentos.
         add_role('qh_usuario', 'QH Usuario', [
             'read'         => true,
             'qh_read_docs' => true,
@@ -84,6 +89,7 @@ final class QH_Authz {
     }
 
     public static function register_doc_type(): void {
+        // Registra un tipo de contenido privado que solo se administra con capacidades qh_*.
         register_post_type(self::CPT_DOC, [
             'label'               => 'Documentos de Calidad',
             'public'              => false,
@@ -106,20 +112,24 @@ final class QH_Authz {
     }
 
     public static function on_login(string $user_login, \WP_User $user): void {
+        // Guarda la última conexión y deja constancia para poder revisar actividad.
         update_user_meta($user->ID, self::META_LAST_LOGIN, gmdate('c'));
         self::audit('login', $user->ID, 0, ['username' => $user_login]);
     }
 
     private static function is_technical_admin(int $user_id): bool {
+        // Se comprueba el identificador de rol, no el nombre visible que puede traducirse.
         $u = get_userdata($user_id);
         return $u instanceof \WP_User && in_array('qh_admin_tecnico', (array) $u->roles, true);
     }
 
     private static function user_scope(int $user_id): string {
+        // El ámbito se guarda como metadato separado del rol general del usuario.
         return (string) get_user_meta($user_id, self::META_SCOPE, true);
     }
 
     public static function can_access_scope(int $user_id, string $doc_scope): bool {
+        // Los administradores técnicos no ven documentos, aunque tengan otros permisos de WordPress.
         if (self::is_technical_admin($user_id)) {
             return false;
         }
@@ -138,6 +148,7 @@ final class QH_Authz {
     }
 
     public static function enforce_doc_caps(array $caps, string $cap, int $user_id, array $args): array {
+        // WordPress consulta este filtro antes de permitir leer, editar o borrar documentos.
         $doc_caps = ['qh_read_doc', 'qh_edit_doc', 'qh_delete_doc', 'qh_read_docs', 'qh_manage_docs'];
         if (!in_array($cap, $doc_caps, true)) {
             return $caps;
@@ -162,6 +173,7 @@ final class QH_Authz {
     }
 
     public static function filter_docs_by_scope(\WP_Query $query): void {
+        // También se filtran los listados: no basta con proteger la página de cada documento.
         if ($query->get('post_type') !== self::CPT_DOC) {
             return;
         }
@@ -184,6 +196,7 @@ final class QH_Authz {
     }
 
     public static function block_technical_admin_docs(): void {
+        // Cubre además el acceso directo al listado administrativo de documentos.
         $uid = get_current_user_id();
         if ($uid && self::is_technical_admin($uid) && isset($_GET['post_type']) && $_GET['post_type'] === self::CPT_DOC) {
             wp_die('El administrador técnico no tiene acceso documental en QualityHub.', 403);
@@ -191,6 +204,7 @@ final class QH_Authz {
     }
 
     public static function filter_editable_roles(array $roles): array {
+        // El Responsable de Calidad solo puede elegir perfiles definidos para QualityHub.
         if (!current_user_can('qh_manage_profiles')) {
             return [];
         }
@@ -200,6 +214,7 @@ final class QH_Authz {
     }
 
     public static function prevent_self_promotion(array $caps, string $cap, int $user_id, array $args): array {
+        // Evita que el Responsable de Calidad se asigne a sí mismo otro perfil.
         if ($cap === 'promote_user' && isset($args[0]) && (int) $args[0] === $user_id
             && user_can($user_id, 'qh_manage_profiles')) {
             return ['do_not_allow'];
@@ -208,6 +223,7 @@ final class QH_Authz {
     }
 
     public static function ensure_profile_management_capability(): void {
+        // Añade este permiso a instalaciones ya existentes, no solo a nuevas instalaciones.
         $role = get_role('qh_resp_calidad');
         if ($role && !$role->has_cap('promote_users')) {
             $role->add_cap('promote_users');
@@ -215,6 +231,7 @@ final class QH_Authz {
     }
 
     public static function render_profile_fields(\WP_User $user): void {
+        // El responsable edita el ámbito de otras personas, pero no el suyo propio.
         if (!current_user_can('qh_manage_profiles') || $user->ID === get_current_user_id()) {
             return;
         }
@@ -245,6 +262,7 @@ final class QH_Authz {
     }
 
     public static function handle_upload(): void {
+        // Solo una persona con permiso documental puede subir un archivo a un ámbito que administra.
         $uid = get_current_user_id();
         check_admin_referer('qh_upload_doc');
         if (!$uid || self::is_technical_admin($uid) || !user_can($uid, 'qh_manage_docs')) {
@@ -259,6 +277,7 @@ final class QH_Authz {
             wp_die('Fichero no válido.', 400);
         }
         $file = $_FILES['doc_file'];
+        // Se comprueba tamaño, extensión y tipo real para rechazar archivos disfrazados o demasiado grandes.
         if ((int) $file['size'] <= 0 || (int) $file['size'] > self::MAX_UPLOAD_BYTES) {
             wp_die('Tamaño de fichero no permitido.', 400);
         }
@@ -272,6 +291,7 @@ final class QH_Authz {
             wp_die('El contenido del fichero no coincide con su extensión.', 400);
         }
         $dir = WP_CONTENT_DIR . '/qh-private-docs';
+        // El nombre se genera en el servidor para evitar rutas aportadas por el usuario.
         wp_mkdir_p($dir);
         $target = $dir . '/' . wp_generate_uuid4() . '.' . $ext;
         if (!move_uploaded_file($file['tmp_name'], $target)) {
@@ -288,6 +308,7 @@ final class QH_Authz {
     }
 
     public static function handle_download(): void {
+        // La descarga vuelve a comprobar permisos justo antes de enviar el archivo.
         $uid = get_current_user_id();
         $doc_id = isset($_GET['doc_id']) ? absint($_GET['doc_id']) : 0;
         if (!$uid || !$doc_id || !current_user_can('qh_read_doc', $doc_id)) {
@@ -307,12 +328,14 @@ final class QH_Authz {
     }
 
     public static function audit_delete(int $post_id): void {
+        // Registra el borrado de un documento sin guardar su contenido.
         if (get_post_type($post_id) === self::CPT_DOC) {
             self::audit('doc_delete', get_current_user_id(), $post_id, []);
         }
     }
 
     private static function audit(string $event, int $actor_id, int $target_id, array $extra): void {
+        // Cada evento se guarda como una línea JSON para poder buscarlo después.
         $line = wp_json_encode([
             'ts'     => gmdate('c'),
             'event'  => $event,

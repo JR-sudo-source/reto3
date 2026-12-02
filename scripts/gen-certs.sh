@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
-# Alias de compatibilidad hacia gen_certs.sh
+# Mantiene el nombre con guion como alias del script canónico gen_certs.sh.
+# La ejecución se detiene si falla cualquier comando.
 set -euo pipefail
 exec "$(dirname "$0")/gen_certs.sh" "$@"

@@ -1,3 +1,4 @@
+{# Macros: pequeños bloques reutilizables para que todas las páginas muestren datos igual. #}
 {% macro val(v) %}{% if v is none or v == '' %}<span class="na">No disponible</span>{% else %}{{ v }}{% endif %}{% endmacro %}
 {% macro badge(v) %}{% if v %}<span class="badge s-{{ v|lower|replace('_','-') }}">{{ v }}</span>{% else %}<span class="na">No disponible</span>{% endif %}{% endmacro %}
 {% macro card_type(v) %}{% if v %}<span class="type-pill {{ v|lower }}">{{ v }}</span>{% else %}<span class="na">No disponible</span>{% endif %}{% endmacro %}

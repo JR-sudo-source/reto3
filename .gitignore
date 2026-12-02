@@ -1,11 +1,15 @@
+# Variables privadas: cada entorno debe crear su propio .env.
 .env
+# Claves y certificados de laboratorio, que no deben publicarse.
 *.pem
 *.key
 *.crt
 *.srl
 certs/
+# Bases locales de sesión y logs; pueden contener datos operativos.
 data/*.sqlite3*
 logs/*.log
+# Archivos que Python y las herramientas de pruebas pueden regenerar.
 __pycache__/
 .venv/
 .pytest_cache/

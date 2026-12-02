@@ -5,7 +5,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """Toda la configuración viene del entorno o de .env. Los secretos no tienen valor por defecto."""
+    """Lee la configuración del entorno o de .env; los secretos no tienen valor por defecto."""
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
@@ -34,23 +34,28 @@ class Settings(BaseSettings):
 
     @property
     def base_origin(self) -> str:
+        """Devuelve solo esquema y dominio de la URL pública (por ejemplo, https://banca.ejemplo)."""
         u = urlsplit(self.app_base_url)
         return f"{u.scheme}://{u.netloc}"
 
     @property
     def idp_origin(self) -> str:
+        """Devuelve el dominio de Keycloak para limitar desde dónde se permite iniciar sesión."""
         u = urlsplit(self.oidc_issuer)
         return f"{u.scheme}://{u.netloc}"
 
     @property
     def redirect_uri(self) -> str:
+        """Dirección a la que Keycloak devuelve al usuario después del login."""
         return self.app_base_url.rstrip("/") + "/auth/callback"
 
     @property
     def post_logout_uri(self) -> str:
+        """Página de esta aplicación que se muestra tras cerrar la sesión de Keycloak."""
         return self.app_base_url.rstrip("/") + "/logged-out"
 
     @property
     def session_cookie(self) -> str:
+        """Usa el prefijo especial __Host- cuando HTTPS permite exigir una cookie segura."""
         # El prefijo __Host- obliga a Secure + Path=/ + sin Domain
         return "__Host-banca_sid" if self.cookie_secure else "banca_sid"

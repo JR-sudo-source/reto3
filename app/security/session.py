@@ -1,5 +1,5 @@
-"""Sesiones en servidor (SQLite). La cookie solo contiene un identificador aleatorio:
-los tokens y datos de usuario nunca llegan al navegador."""
+"""Sesiones privadas en SQLite: el navegador conserva solo un identificador aleatorio.
+SQLite es una base de datos en un archivo; los tokens y datos no viajan en la cookie."""
 import hmac
 import json
 import os
@@ -13,10 +13,13 @@ _SID_RE = re.compile(r"^[A-Za-z0-9_-]{20,80}$")
 
 
 def _kc_cols(data: dict) -> tuple[str | None, str | None]:
+    """Extrae los identificadores OIDC que permiten borrar sesiones desde Keycloak."""
     return data.get("kc_sid"), (data.get("user") or {}).get("sub")
 
 
 class Sess:
+    """Representa una sesión abierta y permite guardar sus cambios en SQLite."""
+
     def __init__(self, store: "SessionStore", sid: str, data: dict):
         self.store, self.sid, self.data = store, sid, data
 
@@ -25,6 +28,8 @@ class Sess:
 
 
 class SessionStore:
+    """Guarda sesiones y tokens en SQLite; la cookie del navegador solo lleva un ID aleatorio."""
+
     def __init__(self, path: str, idle_minutes: int, max_hours: int):
         if path != ":memory:":
             os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
@@ -35,6 +40,7 @@ class SessionStore:
         if path != ":memory:":
             self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA busy_timeout=5000")
+        # La primera definición crea la tabla; las columnas OIDC se agregan también a bases antiguas.
         self._db.execute(
             "CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, data TEXT NOT NULL,"
             " created REAL NOT NULL, last_seen REAL NOT NULL, kc_sid TEXT, user_sub TEXT)"
@@ -55,17 +61,20 @@ class SessionStore:
                 pass
 
     def _purge_locked(self, now: float) -> None:
+        """Borra sesiones vencidas y tokens de logout demasiado antiguos (requiere el candado)."""
         self._db.execute("DELETE FROM sessions WHERE ? - created > ? OR ? - last_seen > ?",
                          (now, self.max_age, now, self.idle))
         self._db.execute("DELETE FROM logout_jtis WHERE ? - seen_at > 900", (now,))
 
     def create(self, data: dict | None = None) -> Sess:
+        """Crea una sesión con ID y token CSRF aleatorios."""
         data = dict(data or {})
         data.setdefault("csrf", secrets.token_urlsafe(32))
         sid, now = secrets.token_urlsafe(32), time.time()
         kc_sid, user_sub = _kc_cols(data)
         with self._lock:
             self._ops += 1
+            # La limpieza periódica evita que sesiones vencidas se acumulen indefinidamente.
             if self._ops % 50 == 0:
                 self._purge_locked(now)
             self._db.execute(
@@ -75,6 +84,7 @@ class SessionStore:
         return Sess(self, sid, data)
 
     def get(self, sid: str | None) -> Sess | None:
+        """Recupera una sesión válida y actualiza su hora de actividad."""
         if not sid or not _SID_RE.match(sid):
             return None
         now = time.time()
@@ -90,6 +100,7 @@ class SessionStore:
         return Sess(self, sid, json.loads(data))
 
     def save(self, sid: str, data: dict) -> None:
+        """Persiste los datos de sesión y mantiene actualizados los identificadores OIDC."""
         kc_sid, user_sub = _kc_cols(data)
         with self._lock:
             self._db.execute(
@@ -116,6 +127,7 @@ class SessionStore:
         return True
 
     def delete(self, sid: str) -> None:
+        """Cierra una sesión local concreta."""
         with self._lock:
             self._db.execute("DELETE FROM sessions WHERE id=?", (sid,))
 
@@ -141,10 +153,12 @@ class SessionStore:
         return True
 
     def purge(self) -> None:
+        """Elimina sesiones caducadas cuando se inicia la aplicación."""
         with self._lock:
             self._purge_locked(time.time())
 
     def ping(self) -> bool:
+        """Comprueba que SQLite responde; se usa en la ruta de salud del servicio."""
         with self._lock:
             self._db.execute("SELECT 1").fetchone()
         return True

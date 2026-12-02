@@ -2,10 +2,12 @@
 {% from "_macros.html" import val %}
 {% block title %}Perfil y permisos{% endblock %}
 {% block content %}
+{# Esta pantalla explica qué identidad y permisos ha reconocido el servidor. #}
 <section class="narrow card-box">
   <h1>Perfil y permisos en Banca DEE</h1>
   <p class="status-lead">Los roles del cliente <code>banca</code> se asignan en Keycloak según la pertenencia a grupos LDAP y se validan en el servidor en cada petición.</p>
   <dl class="facts">
+    {# Los permisos se calculan en el servidor desde los roles del token de Keycloak. #}
     <dt>Usuario</dt><dd>{{ val(user.username) }}</dd>
     <dt>Nombre</dt><dd>{{ val(user.name) }}</dd>
     <dt>Correo</dt><dd>{{ val(user.email) }}</dd>

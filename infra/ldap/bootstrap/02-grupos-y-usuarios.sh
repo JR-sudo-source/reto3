@@ -1,17 +1,23 @@
 #!/usr/bin/env bash
-# Crea los grupos y usuarios de prueba en OpenLDAP leyendo la contraseña de LDAP_DEFAULT_PASS
-# (nunca guardes contraseñas reales en el repositorio).
+# Crea las cuentas y grupos de ejemplo en OpenLDAP.
+# Las contraseñas se reciben en LDAP_ADMIN_PASS y LDAP_USER_PASS, nunca desde este archivo.
+# Los grupos se guardan en LDAP; Keycloak mapea los de finanzas a roles de banca y WordPress asigna perfiles de calidad.
 set -euo pipefail
 
+# Estos valores pueden cambiarse al ejecutar el script sin editarlo.
 LDAP_URI="${LDAP_URI:-ldaps://ldap.lab.local}"
 BASE_DN="${BASE_DN:-dc=dee-aed,dc=lab}"
 BIND_DN="${BIND_DN:-cn=admin,${BASE_DN}}"
 BIND_PASS="${LDAP_ADMIN_PASS:?Define LDAP_ADMIN_PASS en el entorno}"
 USER_PASS="${LDAP_USER_PASS:?Define LDAP_USER_PASS para los usuarios de laboratorio}"
 
+# OpenLDAP guarda una versión cifrada de la contraseña, no el texto original.
 HASH=$(slappasswd -s "$USER_PASS")
 
+# ldapadd crea todas las entradas siguientes usando la conexión cifrada a LDAP.
+# Cada entrada dn identifica un usuario o grupo; member relaciona usuarios con grupos.
 ldapadd -x -H "$LDAP_URI" -D "$BIND_DN" -w "$BIND_PASS" <<EOF
+# Cuentas de prueba: la contraseña cifrada se asigna igual para el laboratorio.
 dn: uid=fulano.consultas,ou=people,${BASE_DN}
 objectClass: inetOrgPerson
 cn: Fulano Consultas
@@ -76,6 +82,7 @@ uid: don.nadie
 mail: don.nadie@dee-aed.lab
 userPassword: ${HASH}
 
+# Grupos financieros; Keycloak los traducirá a roles propios del cliente banca.
 dn: cn=finanzas-consulta,ou=groups,${BASE_DN}
 objectClass: groupOfNames
 cn: finanzas-consulta
@@ -86,6 +93,7 @@ objectClass: groupOfNames
 cn: finanzas-tarjetas
 member: uid=fulano.tarjetas,ou=people,${BASE_DN}
 
+# Grupos de calidad; el grupo de ámbito se usa como referencia al configurar WordPress.
 dn: cn=calidad-usuario,ou=groups,${BASE_DN}
 objectClass: groupOfNames
 cn: calidad-usuario

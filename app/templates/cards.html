@@ -2,6 +2,7 @@
 {% from "_macros.html" import val, badge, card_type %}
 {% block title %}Tarjetas{% endblock %}
 {% block content %}
+{# Los botones de gestión se muestran solo si el servidor confirmó el rol gestion. #}
 <div class="head">
   <div class="head-title">
     <h1>Tarjetas del grupo</h1>
@@ -12,6 +13,7 @@
 {% if not cards %}
 <p class="empty">MKD Fintech no devuelve ninguna tarjeta para este grupo.</p>
 {% else %}
+{# Resumen y tabla: Jinja recorre la lista que Python obtuvo de MKD. #}
 <section class="stats" aria-label="Resumen de tarjetas">
   <div class="stat">
     <span class="stat-label">Total tarjetas</span>
@@ -40,6 +42,7 @@
   <td class="num">{{ val(c.available) }}</td>
   <td>{{ val(c.expires) }}</td>
   {% if can_manage %}<td><div class="row-actions">
+    {# Las operaciones disponibles dependen del tipo y estado de cada tarjeta. #}
     {% if c.type == 'MAIN' %}
       <a class="action-link" href="/cards/{{ c.id }}/unblock">Solicitar desbloqueo</a>
     {% elif c.type == 'VIRTUAL' and c.status not in ('REVOKED','USED') %}

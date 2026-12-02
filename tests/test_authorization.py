@@ -1,3 +1,4 @@
+"""Comprueba qué páginas y operaciones permite cada rol de banca."""
 import re
 
 import pytest
@@ -8,6 +9,7 @@ from .conftest import CARD_ID, MAIN_ID, login
 
 
 def test_sin_sesion_no_accede_a_datos(env):
+    """Una persona sin sesión no debe ver datos ni ejecutar operaciones."""
     client = TestClient(env[0], follow_redirects=False)
     r = client.get("/cards")
     assert r.status_code == 401 and "4111" not in r.text
@@ -15,6 +17,7 @@ def test_sin_sesion_no_accede_a_datos(env):
 
 
 def test_consulta_puede_ver_y_numero_enmascarado(env):
+    """Consulta ve tarjetas, pero nunca el número completo ni controles de gestión."""
     client, _ = login(env, "consulta")
     r = client.get("/cards")
     assert r.status_code == 200 and "•••• 1111" in r.text
@@ -23,6 +26,7 @@ def test_consulta_puede_ver_y_numero_enmascarado(env):
 
 
 def test_consulta_no_puede_operar_por_peticion_directa(env):
+    """Ocultar botones no basta: el servidor también rechaza peticiones de consulta."""
     client, csrf = login(env, "consulta")
     for path in (f"/cards/{CARD_ID}/revoke", "/virtual-cards/create", "/virtual-cards/review"):
         r = client.post(path, data={"csrf_token": csrf, "usage_type": "PERMANENT", "limit": "10"})
@@ -32,6 +36,7 @@ def test_consulta_no_puede_operar_por_peticion_directa(env):
 
 
 def test_gestion_sin_csrf_es_rechazado(env):
+    """Los formularios de gestión requieren un token CSRF correcto."""
     client, _ = login(env, "gestion")
     assert client.post(f"/cards/{CARD_ID}/revoke", data={}).status_code == 403
     assert client.post(f"/cards/{CARD_ID}/revoke", data={"csrf_token": "falso"}).status_code == 403
@@ -39,6 +44,7 @@ def test_gestion_sin_csrf_es_rechazado(env):
 
 
 def test_gestion_revoca_con_confirmacion_previa(env):
+    """Gestión puede revocar una virtual tras revisar una página de confirmación."""
     client, csrf = login(env, "gestion")
     page = client.get(f"/cards/{CARD_ID}/revoke")
     assert page.status_code == 200 and CARD_ID in page.text  # identifica la tarjeta
@@ -47,6 +53,7 @@ def test_gestion_revoca_con_confirmacion_previa(env):
 
 
 def test_tarjeta_ajena_al_grupo_da_404(env):
+    """No se opera una tarjeta que no aparece en el listado del grupo MKD."""
     client, csrf = login(env, "gestion")
     other = "33333333-3333-4333-8333-333333333333"
     assert client.post(f"/cards/{other}/revoke", data={"csrf_token": csrf}).status_code == 404
@@ -55,11 +62,13 @@ def test_tarjeta_ajena_al_grupo_da_404(env):
 
 
 def test_rol_desconocido_se_deniega_por_defecto(env):
+    """Un rol distinto a consulta/gestión no obtiene acceso."""
     client, _ = login(env, "admin")
     assert client.get("/cards").status_code == 403
 
 
 def test_permisos_bancarios_corresponden_a_roles_keycloak(env):
+    """Comprueba que los permisos de pantalla coinciden con la matriz de roles."""
     from app.security.rbac import user_permissions
 
     settings = env[3]
@@ -70,6 +79,7 @@ def test_permisos_bancarios_corresponden_a_roles_keycloak(env):
 
 
 def test_gestion_no_puede_bloquear_tarjetas(env):
+    """La gestión no ofrece el bloqueo ni permite solicitarlo directamente."""
     client, csrf = login(env, "gestion")
     page = client.get("/cards")
     assert "Bloquear" not in page.text
@@ -79,6 +89,7 @@ def test_gestion_no_puede_bloquear_tarjetas(env):
 
 
 def test_lista_vacia_y_fallo_de_conexion(env):
+    """La página distingue una lista vacía de una caída de MKD."""
     from app.mkd.client import MKDUnavailable
     client, _ = login(env, "consulta")
     env[2].cards = []
@@ -89,6 +100,7 @@ def test_lista_vacia_y_fallo_de_conexion(env):
 
 
 def test_operacion_rechazada_no_se_presenta_como_exito(env):
+    """Un rechazo del banco se comunica como fallo, no como una operación completada."""
     from app.mkd.client import MKDRejected
     client, csrf = login(env, "gestion")
 
@@ -101,12 +113,14 @@ def test_operacion_rechazada_no_se_presenta_como_exito(env):
 
 
 def test_logout_requiere_post_con_csrf(env):
+    """Cerrar sesión solo acepta POST y también protege el formulario contra CSRF."""
     client, csrf = login(env, "consulta")
     assert client.get("/auth/logout").status_code == 405
     assert client.post("/auth/logout", data={}).status_code == 403
 
 
 def test_login_local_usa_rol_configurado_sin_keycloak(env):
+    """El acceso de desarrollo funciona solo con el rol local configurado."""
     _, store, mkd, settings = env
     settings = settings.model_copy(update={
         "app_base_url": "http://localhost:8000", "cookie_secure": False, "dev_login_role": "consulta"
@@ -128,6 +142,7 @@ def test_login_local_usa_rol_configurado_sin_keycloak(env):
     ("http://localhost:8000", True),
 ])
 def test_login_local_rechaza_configuracion_no_segura(env, base_url, cookie_secure):
+    """El modo local no debe activarse con un dominio público ni cookie incompatible."""
     _, store, mkd, settings = env
     settings = settings.model_copy(update={
         "app_base_url": base_url, "cookie_secure": cookie_secure, "dev_login_role": "consulta"
@@ -138,6 +153,7 @@ def test_login_local_rechaza_configuracion_no_segura(env, base_url, cookie_secur
 
 
 def test_csrf_rechaza_origin_y_referer_ajenos(env):
+    """Un formulario enviado desde otro sitio debe rechazarse aunque conozca la sesión."""
     client, csrf = login(env, "gestion")
     r1 = client.post(f"/cards/{CARD_ID}/revoke", data={"csrf_token": csrf},
                      headers={"Origin": "https://atacante.test"})
@@ -148,6 +164,7 @@ def test_csrf_rechaza_origin_y_referer_ajenos(env):
 
 
 def test_doble_envio_crear_tarjeta_virtual_bloqueado(env):
+    """Un formulario de creación confirmado dos veces solo llama una vez a MKD."""
     client, csrf = login(env, "gestion")
     review = client.post("/virtual-cards/review", data={
         "csrf_token": csrf, "usage_type": "SINGLE_USE", "limit": "50.00", "expires_in_days": "30"
@@ -167,6 +184,7 @@ def test_doble_envio_crear_tarjeta_virtual_bloqueado(env):
 
 
 def test_doble_envio_accion_tarjeta_bloqueado(env):
+    """Un nonce de confirmación de acción se consume después de usarlo."""
     client, csrf = login(env, "gestion")
     page = client.get(f"/cards/{CARD_ID}/revoke")
     m = re.search(r'name="idem_nonce" value="([^"]+)"', page.text)
@@ -179,6 +197,7 @@ def test_doble_envio_accion_tarjeta_bloqueado(env):
 
 
 def test_desbloqueo_valida_motivo_y_solo_main(env):
+    """El desbloqueo es una solicitud de la tarjeta principal y exige motivo."""
     client, csrf = login(env, "gestion")
     bad_card = client.post(f"/cards/{CARD_ID}/unblock", data={"csrf_token": csrf, "reason": "Motivo válido"})
     assert bad_card.status_code == 303 and env[2].calls == []
@@ -193,12 +212,14 @@ def test_desbloqueo_valida_motivo_y_solo_main(env):
 
 
 def test_filtros_movimientos_fecha_invalida_avisa(env):
+    """El rango de fechas invertido se ignora y se informa a la persona."""
     client, _ = login(env, "consulta")
     r = client.get("/transactions?from=2026-12-10&to=2026-12-01")
     assert r.status_code == 200 and "posterior" in r.text
 
 
 def test_health_ok(env):
+    """La ruta de salud confirma que la aplicación puede consultar su base."""
     client = TestClient(env[0])
     r = client.get("/health")
     assert r.status_code == 200 and r.json() == {"status": "ok"}

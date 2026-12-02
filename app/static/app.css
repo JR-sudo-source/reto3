@@ -1,4 +1,6 @@
+/* Estilos compartidos por todas las páginas; los colores y tamaños comunes se definen abajo. */
 :root{
+  /* Variables de diseño para poder cambiar el aspecto general desde un solo lugar. */
   --bg:#f3f5f2;
   --surface:#ffffff;
   --surface-alt:#f8faf7;
@@ -474,6 +476,7 @@ textarea{resize:vertical}
 .status-lead{color:var(--muted);margin:.35rem 0 0}
 
 @media (max-width:640px){
+  /* En pantallas estrechas reducimos márgenes y apilamos los datos en una columna. */
   .top{padding:.8rem 1rem}
   .tabs{padding:0 1rem}
   main{padding:1.2rem 1rem 2rem}
@@ -484,5 +487,6 @@ textarea{resize:vertical}
 }
 
 @media (prefers-reduced-motion:no-preference){
+  /* Solo animamos si el dispositivo no ha pedido reducir movimiento. */
   .btn,.action-link,.linkbtn,.tabs a{transition:background-color .15s,border-color .15s,color .15s}
 }

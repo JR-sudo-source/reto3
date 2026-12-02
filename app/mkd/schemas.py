@@ -11,6 +11,7 @@ SEVERITIES = ("LOW", "MEDIUM", "HIGH")
 
 
 def pick(d: dict, *keys):
+    """Devuelve el primer campo disponible entre varios nombres posibles de la API."""
     for k in keys:
         v = d.get(k)
         if v not in (None, ""):
@@ -19,15 +20,18 @@ def pick(d: dict, *keys):
 
 
 def text(v) -> str | None:
+    """Convierte un dato en texto, manteniendo como vacío un valor que no existe."""
     return None if v in (None, "") else str(v)
 
 
 def upper(v) -> str | None:
+    """Normaliza valores textuales como estados a mayúsculas."""
     t = text(v)
     return t.upper() if t else None
 
 
 def fmt_dt(v) -> str | None:
+    """Muestra fechas de la API en formato día/mes/año sin perder una fecha inválida."""
     if v in (None, ""):
         return None
     try:
@@ -48,6 +52,7 @@ def mask_card(c: dict) -> str | None:
 
 
 def view_card(c: dict) -> dict:
+    """Convierte una respuesta MKD en los campos sencillos que usa la página de tarjetas."""
     ctype = upper(pick(c, "type", "card_type"))
     single = c.get("is_single_use")
     usage = upper(pick(c, "usage_type", "usage"))
@@ -69,6 +74,7 @@ def view_card(c: dict) -> dict:
 
 
 def view_tx(t: dict) -> dict:
+    """Prepara un movimiento para mostrarlo, sin inventar campos ausentes."""
     amount, cur = pick(t, "amount"), pick(t, "currency")
     score = pick(t, "risk_score")
     risk = upper(pick(t, "risk_level"))
@@ -82,6 +88,7 @@ def view_tx(t: dict) -> dict:
 
 
 def view_alert(a: dict) -> dict:
+    """Prepara una alerta para mostrarla, admitiendo nombres alternativos de la API."""
     return {
         "date": fmt_dt(pick(a, "created_at", "timestamp", "date")),
         "severity": upper(pick(a, "severity", "level")),
@@ -93,6 +100,7 @@ def view_alert(a: dict) -> dict:
 def validate_virtual(form: dict) -> tuple[dict | None, list[str]]:
     """Valida la creación de una tarjeta virtual con los límites observados en la API."""
     errors: list[str] = []
+    # Se limpian espacios antes de validar para tratar igual " 5411 " y "5411".
     clean = {k: (str(v).strip() or None) if v is not None else None for k, v in form.items()}
     usage = clean.get("usage_type")
     if usage not in ("PERMANENT", "SINGLE_USE"):
@@ -128,6 +136,7 @@ def validate_virtual(form: dict) -> tuple[dict | None, list[str]]:
 
 def build_virtual_payload(c: dict) -> dict:
     """Único punto que construye el cuerpo de POST /cards/virtual (ajústalo si el contrato difiere)."""
+    # Solo se incluyen restricciones opcionales cuando el usuario realmente las indicó.
     payload = {"usage_type": c["usage_type"], "limit": round(float(c["limit"]), 2)}
     if c["expires_in_days"]:
         payload["expires_in_days"] = c["expires_in_days"]

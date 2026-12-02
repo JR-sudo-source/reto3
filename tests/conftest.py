@@ -1,3 +1,4 @@
+"""Datos y servicios falsos compartidos por las pruebas de la aplicación."""
 import pytest
 from fastapi.testclient import TestClient
 
@@ -5,11 +6,14 @@ from app.config import Settings
 from app.main import create_app
 from app.security.session import SessionStore
 
+# Identificadores fijos para distinguir la tarjeta virtual de la tarjeta principal de prueba.
 CARD_ID = "11111111-1111-4111-8111-111111111111"
 MAIN_ID = "22222222-2222-4222-8222-222222222222"
 
 
 class FakeMKD:
+    """Simula respuestas de MKD y guarda las operaciones para comprobarlas en tests."""
+
     def __init__(self):
         self.cards, self.calls, self.error = [], [], None
 
@@ -49,6 +53,7 @@ class FakeMKD:
 
 @pytest.fixture
 def settings(tmp_path):
+    """Usa credenciales ficticias y una base temporal para no tocar datos reales."""
     return Settings(_env_file=None, app_base_url="https://banca.test", cookie_secure=False,
                     oidc_issuer="https://auth.test/realms/dee", oidc_client_secret="x",
                     mkd_client_id="cid", mkd_client_secret="csecret", mkd_base_url="https://banco.test/api/v1",
@@ -57,6 +62,7 @@ def settings(tmp_path):
 
 @pytest.fixture
 def env(settings):
+    """Monta la aplicación con tarjetas de ejemplo y un MKD falso."""
     store = SessionStore(settings.session_db, 15, 8)
     fake = FakeMKD()
     fake.cards = [
@@ -68,6 +74,7 @@ def env(settings):
 
 
 def login(env, role):
+    """Crea una sesión de prueba con el rol indicado, sin llamar a Keycloak."""
     app, store, fake, settings = env
     sess = store.create({"user": {"username": "ana", "sub": "1", "name": "Ana"}, "roles": [role],
                           "id_token": "tok"})

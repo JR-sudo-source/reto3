@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ title }}{% endblock %}
 {% block content %}
+{# Plantilla común para errores y confirmaciones; los botones dependen del contexto recibido. #}
 <section class="narrow card-box">
   <h1>{{ title }}</h1>
   <p class="status-lead">{{ message }}</p>

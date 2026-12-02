@@ -1,5 +1,7 @@
 -r requirements.txt
+# Pruebas automáticas y simulación de servicios HTTP externos.
 pytest>=8
 respx>=0.21
+# Revisión de seguridad del código y de las versiones de las dependencias.
 bandit>=1.7
 pip-audit>=2.7
