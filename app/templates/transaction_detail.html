@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "_macros.html" import val, badge %}
+{% block title %}Detalle de movimiento{% endblock %}
+{% block content %}
+{# Python adapta los campos de la respuesta MKD antes de mostrarlos aquí. #}
+<section class="narrow card-box">
+  <h1>Detalle del movimiento</h1>
+  <dl class="facts">
+    <dt>Identificador</dt><dd class="num">{{ val(tx.id) }}</dd>
+    <dt>Tarjeta</dt><dd>{% if tx.card_id %}<a href="/cards/{{ tx.card_id }}">{{ tx.card_id }}</a>{% else %}{{ val(tx.card_id) }}{% endif %}</dd>
+    <dt>Importe</dt><dd class="num">{{ val(tx.amount) }}</dd>
+    <dt>Comercio</dt><dd>{{ val(tx.merchant) }}</dd>
+    <dt>País</dt><dd>{{ val(tx.merchant_country) }}</dd>
+    <dt>MCC</dt><dd>{{ val(tx.mcc) }}</dd>
+    <dt>Estado</dt><dd>{{ badge(tx.status) }}</dd>
+    <dt>Riesgo</dt><dd>{{ val(tx.risk) }}</dd>
+    <dt>Señales de riesgo</dt><dd>{{ tx.risk_flags|join(', ') if tx.risk_flags else 'Ninguna' }}</dd>
+    <dt>Registrado por</dt><dd>{{ val(tx.created_by) }}</dd>
+    <dt>Creado</dt><dd>{{ val(tx.date) }}</dd>
+    <dt>Liquidado</dt><dd>{{ val(tx.settled_at) }}</dd>
+    <dt>Ejecución de escenario</dt><dd class="num">{{ val(tx.scenario_run_id) }}</dd>
+  </dl>
+  <p class="actions"><a class="btn" href="/transactions">Volver a movimientos</a></p>
+</section>
+{% endblock %}

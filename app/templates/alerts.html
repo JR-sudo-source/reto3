@@ -20,12 +20,13 @@
 {% else %}
 {# Python adapta los campos de MKD antes de que Jinja los dibuje. #}
 <div class="scroll"><table>
-<thead><tr><th>Fecha</th><th>Severidad</th><th>Estado</th><th>Detalle</th></tr></thead>
+<thead><tr><th>Fecha</th><th>Severidad</th><th>Estado</th><th>Detalle</th><th>Acción</th></tr></thead>
 <tbody>{% for a in rows %}<tr>
   <td class="num" data-label="Fecha">{{ val(a.date) }}</td>
   <td data-label="Severidad">{{ badge(a.severity) }}</td>
   <td data-label="Estado">{{ badge(a.status) }}</td>
   <td data-label="Detalle">{{ val(a.message) }}</td>
+  <td data-label="Acción">{% if a.id %}<a href="/alerts/{{ a.id }}">Ver alerta</a>{% else %}<span class="na">No disponible</span>{% endif %}</td>
 </tr>{% endfor %}</tbody></table></div>
 {% endif %}
 {% if offset > 0 or more %}

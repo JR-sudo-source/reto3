@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% from "_macros.html" import val, badge %}
+{% block title %}Detalle de alerta{% endblock %}
+{% block content %}
+{# La confirmación solo aparece si el servidor comprobó el rol de gestión. #}
+<section class="narrow card-box">
+  <h1>{{ val(alert.title) }}</h1>
+  <dl class="facts">
+    <dt>Identificador</dt><dd class="num">{{ val(alert.id) }}</dd>
+    <dt>Tipo</dt><dd>{{ val(alert.type) }}</dd>
+    <dt>Severidad</dt><dd>{{ badge(alert.severity) }}</dd>
+    <dt>Estado</dt><dd>{{ badge(alert.status) }}</dd>
+    <dt>Descripción</dt><dd>{{ val(alert.description) }}</dd>
+    <dt>Acción recomendada</dt><dd>{{ val(alert.recommended_action) }}</dd>
+    <dt>Movimiento relacionado</dt>
+    <dd>{% if alert.transaction_id %}<a href="/transactions/{{ alert.transaction_id }}">{{ alert.transaction_id }}</a>{% else %}<span class="na">No disponible</span>{% endif %}</dd>
+    <dt>Creada</dt><dd>{{ val(alert.date) }}</dd>
+    <dt>Resuelta</dt><dd>{{ val(alert.resolved_at) }}</dd>
+    <dt>Ejecución de escenario</dt><dd class="num">{{ val(alert.scenario_run_id) }}</dd>
+  </dl>
+  {% if can_manage and ack_nonce %}
+  <form method="post" action="/alerts/{{ alert.id }}/acknowledge">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <input type="hidden" name="idem_nonce" value="{{ ack_nonce }}">
+    <p class="actions"><button class="btn primary" type="submit">Confirmar alerta</button></p>
+  </form>
+  {% endif %}
+  <p class="actions"><a class="btn" href="/alerts">Volver a alertas</a></p>
+</section>
+{% endblock %}

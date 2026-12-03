@@ -9,6 +9,8 @@ from app.security.session import SessionStore
 # Identificadores fijos para distinguir la tarjeta virtual de la tarjeta principal de prueba.
 CARD_ID = "11111111-1111-4111-8111-111111111111"
 MAIN_ID = "22222222-2222-4222-8222-222222222222"
+TRANSACTION_ID = "33333333-3333-4333-8333-333333333333"
+ALERT_ID = "44444444-4444-4444-8444-444444444444"
 
 
 class FakeMKD:
@@ -16,6 +18,7 @@ class FakeMKD:
 
     def __init__(self):
         self.cards, self.calls, self.error = [], [], None
+        self.acknowledged_alerts = set()
 
     async def list_cards(self):
         if self.error:
@@ -24,6 +27,23 @@ class FakeMKD:
 
     async def get_card(self, card_id):
         return next(c for c in self.cards if c["id"] == card_id)
+
+    async def get_group_identity(self):
+        return {"group_id": "group-1", "code": "demo", "name": "Grupo de prueba",
+                "company_name": "Empresa de prueba", "scopes": ["cards:read", "cards:write"]}
+
+    async def get_transaction(self, transaction_id):
+        return {"id": transaction_id, "card_id": CARD_ID, "amount": "25.00", "currency": "EUR",
+                "merchant_name": "Comercio de prueba", "merchant_country": "ES", "mcc": "5411",
+                "status": "AUTHORIZED", "risk_score": 5, "risk_level": "LOW", "risk_flags": [],
+                "created_by": "grupo-demo", "created_at": "2026-12-03T08:00:00Z"}
+
+    async def get_alert(self, alert_id):
+        status = "ACKNOWLEDGED" if alert_id in self.acknowledged_alerts else "OPEN"
+        return {"id": alert_id, "type": "RISK", "severity": "HIGH", "status": status,
+                "title": "Alerta de prueba", "description": "Revisa este movimiento.",
+                "recommended_action": "Llamar al titular", "transaction_id": TRANSACTION_ID,
+                "created_at": "2026-12-03T08:00:00Z"}
 
     async def revoke(self, card_id):
         self.calls.append(("revoke", card_id))
@@ -40,6 +60,18 @@ class FakeMKD:
     async def create_virtual(self, payload):
         self.calls.append(("create", payload))
         return {}
+
+    async def authorize_transaction(self, card_id, payload):
+        self.calls.append(("authorize", card_id, payload))
+        return {"id": TRANSACTION_ID, "card_id": card_id, "amount": payload["amount"], "currency": "EUR",
+                "merchant_name": payload["merchant_name"], "merchant_country": payload["merchant_country"],
+                "mcc": payload["mcc"], "status": "AUTHORIZED", "risk_score": 5, "risk_level": "LOW",
+                "risk_flags": [], "created_by": "grupo-demo", "created_at": "2026-12-03T08:00:00Z"}
+
+    async def acknowledge_alert(self, alert_id):
+        self.calls.append(("acknowledge_alert", alert_id))
+        self.acknowledged_alerts.add(alert_id)
+        return {"id": alert_id, "status": "ACKNOWLEDGED"}
 
     async def list_transactions(self, **kw):
         return []

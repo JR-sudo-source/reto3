@@ -70,6 +70,10 @@ def view_card(c: dict) -> dict:
         "limit": text(pick(c, "credit_limit", "limit", "spending_limit")),
         "expires": fmt_dt(pick(c, "expires_at", "expiry_date", "expiration_date")),
         "restriction": text(pick(c, "merchant_restriction")),
+        "allowed_mcc": text(pick(c, "allowed_mcc")),
+        "last_used": fmt_dt(pick(c, "last_used_at")),
+        "created": fmt_dt(pick(c, "created_at")),
+        "updated": fmt_dt(pick(c, "updated_at")),
     }
 
 
@@ -79,18 +83,35 @@ def view_tx(t: dict) -> dict:
     score = pick(t, "risk_score")
     risk = upper(pick(t, "risk_level"))
     return {
+        "id": text(t.get("id")),
+        "card_id": text(t.get("card_id")),
         "date": fmt_dt(pick(t, "created_at", "timestamp", "date", "authorized_at")),
         "amount": f"{amount} {cur}".strip() if amount is not None and cur else text(amount),
+        "currency": text(cur),
         "merchant": text(pick(t, "merchant_name", "merchant", "description")),
+        "merchant_country": text(pick(t, "merchant_country")),
+        "mcc": text(pick(t, "mcc")),
         "status": upper(t.get("status")),
         "risk": f"{risk} ({score})" if risk and score is not None else risk,
+        "risk_flags": t.get("risk_flags") if isinstance(t.get("risk_flags"), list) else [],
+        "created_by": text(t.get("created_by")),
+        "settled_at": fmt_dt(t.get("settled_at")),
+        "scenario_run_id": text(t.get("scenario_run_id")),
     }
 
 
 def view_alert(a: dict) -> dict:
     """Prepara una alerta para mostrarla, admitiendo nombres alternativos de la API."""
     return {
+        "id": text(a.get("id")),
+        "transaction_id": text(a.get("transaction_id")),
+        "type": upper(a.get("type")),
+        "title": text(a.get("title")),
+        "description": text(a.get("description")),
+        "recommended_action": text(a.get("recommended_action")),
         "date": fmt_dt(pick(a, "created_at", "timestamp", "date")),
+        "resolved_at": fmt_dt(a.get("resolved_at")),
+        "scenario_run_id": text(a.get("scenario_run_id")),
         "severity": upper(pick(a, "severity", "level")),
         "status": upper(a.get("status")),
         "message": text(pick(a, "message", "description", "title", "type")),
@@ -145,3 +166,37 @@ def build_virtual_payload(c: dict) -> dict:
     if c["merchant_restriction"]:
         payload["merchant_restriction"] = c["merchant_restriction"]
     return payload
+
+
+def validate_authorization(form: dict) -> tuple[dict | None, list[str]]:
+    """Valida los datos que la API requiere para simular una compra con tarjeta virtual."""
+    clean = {k: (str(v).strip() or None) if v is not None else None for k, v in form.items()}
+    errors: list[str] = []
+    try:
+        amount = Decimal((clean.get("amount") or "").replace(",", "."))
+        if not amount.is_finite() or not (0 < amount <= 5000):
+            raise InvalidOperation
+    except InvalidOperation:
+        amount = None
+        errors.append("El importe debe ser mayor que 0 y no superar 5000.")
+
+    merchant = clean.get("merchant_name") or ""
+    if not 2 <= len(merchant) <= 120:
+        errors.append("El nombre del comercio debe tener entre 2 y 120 caracteres.")
+
+    country = clean.get("merchant_country") or "ES"
+    if len(country) != 2:
+        errors.append("El país del comercio debe tener exactamente 2 caracteres.")
+
+    mcc = clean.get("mcc") or ""
+    if not re.fullmatch(r"\d{4}", mcc):
+        errors.append("El MCC debe tener exactamente 4 dígitos.")
+
+    if errors:
+        return None, errors
+    return {
+        "amount": format(amount, "f"),
+        "merchant_name": merchant,
+        "merchant_country": country.upper(),
+        "mcc": mcc,
+    }, []

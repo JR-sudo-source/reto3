@@ -122,6 +122,10 @@ class MKDClient:
         return _json(r)
 
     # --- lectura ---
+    async def get_group_identity(self) -> dict:
+        """Lee el grupo y los permisos asociados a las credenciales de MKD configuradas."""
+        return await self._request("GET", "/auth/me")
+
     async def list_cards(self) -> list:
         """Lee las tarjetas que pertenecen a las credenciales configuradas para el grupo."""
         return _items(await self._request("GET", "/cards"))
@@ -134,14 +138,26 @@ class MKDClient:
         """Lee movimientos aplicando filtros y paginación."""
         return _items(await self._request("GET", "/transactions", params=params))
 
+    async def get_transaction(self, transaction_id: str) -> dict:
+        """Lee el detalle de un movimiento del grupo."""
+        return await self._request("GET", f"/transactions/{transaction_id}")
+
     async def list_alerts(self, **params) -> list:
         """Lee alertas aplicando filtros y paginación."""
         return _items(await self._request("GET", "/alerts", params=params))
+
+    async def get_alert(self, alert_id: str) -> dict:
+        """Lee el detalle de una alerta del grupo."""
+        return await self._request("GET", f"/alerts/{alert_id}")
 
     # --- gestión ---
     async def create_virtual(self, payload: dict) -> dict:
         """Solicita a MKD crear una tarjeta virtual con los datos ya validados."""
         return await self._request("POST", "/cards/virtual", json=payload)
+
+    async def authorize_transaction(self, card_id: str, payload: dict) -> dict:
+        """Simula una compra con una tarjeta virtual y devuelve la transacción resultante."""
+        return await self._request("POST", f"/cards/{card_id}/authorize", json=payload)
 
     async def revoke(self, card_id: str) -> dict:
         """Solicita a MKD revocar una tarjeta virtual."""
@@ -150,3 +166,7 @@ class MKDClient:
     async def unblock(self, card_id: str, reason: str) -> dict:
         """Envía una solicitud de desbloqueo con el motivo indicado."""
         return await self._request("POST", f"/cards/{card_id}/unblock-requests", json={"reason": reason})
+
+    async def acknowledge_alert(self, alert_id: str) -> dict:
+        """Confirma una alerta para el grupo autenticado en MKD."""
+        return await self._request("POST", f"/alerts/{alert_id}/acknowledge")

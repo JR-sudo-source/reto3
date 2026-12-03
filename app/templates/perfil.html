@@ -19,7 +19,19 @@
     <dt>Crear tarjetas virtuales</dt><dd>{% if 'cards:create_virtual' in perms %}<span class="badge s-active">Permitido</span>{% else %}<span class="badge s-revoked">Denegado</span>{% endif %}</dd>
     <dt>Revocar tarjetas virtuales</dt><dd>{% if 'cards:revoke' in perms %}<span class="badge s-active">Permitido</span>{% else %}<span class="badge s-revoked">Denegado</span>{% endif %}</dd>
     <dt>Solicitar desbloqueo de tarjeta principal</dt><dd>{% if 'cards:unblock' in perms %}<span class="badge s-active">Permitido</span>{% else %}<span class="badge s-revoked">Denegado</span>{% endif %}</dd>
+    <dt>Simular compra con tarjeta virtual</dt><dd>{% if 'cards:authorize' in perms %}<span class="badge s-active">Permitido</span>{% else %}<span class="badge s-revoked">Denegado</span>{% endif %}</dd>
+    <dt>Confirmar alertas</dt><dd>{% if 'alerts:acknowledge' in perms %}<span class="badge s-active">Permitido</span>{% else %}<span class="badge s-revoked">Denegado</span>{% endif %}</dd>
     <dt>Bloquear tarjetas</dt><dd><span class="badge s-revoked">No permitido</span></dd>
+  </dl>
+  <h2>Grupo configurado en MKD Fintech</h2>
+  <p class="status-lead">Este grupo procede de las credenciales de servidor y es independiente de los roles de Keycloak.</p>
+  <dl class="facts">
+    <dt>Nombre</dt><dd>{{ val(mkd_identity.name) }}</dd>
+    <dt>Código</dt><dd class="num">{{ val(mkd_identity.code) }}</dd>
+    <dt>Empresa</dt><dd>{{ val(mkd_identity.company_name) }}</dd>
+    <dt>Identificador del grupo</dt><dd class="num">{{ val(mkd_identity.group_id) }}</dd>
+    <dt>Permisos de las credenciales MKD</dt>
+    <dd>{{ mkd_identity.scopes|join(', ') if mkd_identity.scopes else 'Ninguno' }}</dd>
   </dl>
   <p class="actions"><a class="btn" href="/cards">Volver a tarjetas</a></p>
 </section>

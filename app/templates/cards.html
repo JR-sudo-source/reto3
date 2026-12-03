@@ -34,7 +34,9 @@
 {% for c in cards %}
 <tr>
   <td data-label="Tipo">{{ card_type(c.type) }}</td>
-  <td class="num" data-label="Referencia">{{ c.id[:8] if c.id else '' }}</td>
+  <td class="num" data-label="Referencia">
+    {% if c.id %}<a href="/cards/{{ c.id }}">{{ c.id[:8] }}</a>{% else %}<span class="na">No disponible</span>{% endif %}
+  </td>
   <td data-label="Número">{% if c.masked %}<span class="pan">{{ c.masked }}</span>{% else %}{{ val(c.masked) }}{% endif %}</td>
   <td data-label="Estado">{{ badge(c.status) }}</td>
   <td data-label="Uso">{{ val(c.usage_label) }}</td>
@@ -43,12 +45,12 @@
   <td data-label="Caduca">{{ val(c.expires) }}</td>
   {% if can_manage %}<td data-label="Acciones"><div class="row-actions">
     {# Las operaciones disponibles dependen del tipo y estado de cada tarjeta. #}
+    <a class="action-link" href="/cards/{{ c.id }}">Ver detalle</a>
     {% if c.type == 'MAIN' %}
       <a class="action-link" href="/cards/{{ c.id }}/unblock">Solicitar desbloqueo</a>
-    {% elif c.type == 'VIRTUAL' and c.status not in ('REVOKED','USED') %}
-      <a class="action-link danger" href="/cards/{{ c.id }}/revoke">Revocar</a>
-    {% else %}
-      <span class="na">—</span>
+    {% elif c.type == 'VIRTUAL' %}
+      {% if c.status == 'ACTIVE' %}<a class="action-link" href="/cards/{{ c.id }}/authorize">Simular compra</a>{% endif %}
+      {% if c.status not in ('REVOKED','USED') %}<a class="action-link danger" href="/cards/{{ c.id }}/revoke">Revocar</a>{% endif %}
     {% endif %}
   </div></td>{% endif %}
 </tr>

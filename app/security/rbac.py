@@ -55,7 +55,9 @@ view_access = require("role_consulta", "role_gestion")  # consulta y gestión pu
 manage_access = require("role_gestion")  # solo gestión puede operar
 
 PERM_VIEW = ("cards:read", "transactions:read", "alerts:read")
-PERM_MANAGE = PERM_VIEW + ("cards:create_virtual", "cards:revoke", "cards:unblock")
+PERM_MANAGE = PERM_VIEW + (
+    "cards:create_virtual", "cards:revoke", "cards:unblock", "cards:authorize", "alerts:acknowledge"
+)
 
 
 def user_permissions(settings, roles: list[str] | set[str]) -> set[str]:

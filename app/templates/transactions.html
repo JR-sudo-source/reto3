@@ -23,13 +23,14 @@
 {% else %}
 {# Cada fila ya viene normalizada por Python para esta tabla. #}
 <div class="scroll"><table>
-<thead><tr><th>Fecha</th><th>Importe</th><th>Comercio o descripción</th><th>Estado</th><th>Riesgo</th></tr></thead>
+<thead><tr><th>Fecha</th><th>Importe</th><th>Comercio o descripción</th><th>Estado</th><th>Riesgo</th><th>Detalle</th></tr></thead>
 <tbody>{% for t in rows %}<tr>
   <td class="num" data-label="Fecha">{{ val(t.date) }}</td>
   <td class="num" data-label="Importe">{{ val(t.amount) }}</td>
   <td data-label="Comercio o descripción">{{ val(t.merchant) }}</td>
   <td data-label="Estado">{{ badge(t.status) }}</td>
   <td data-label="Riesgo">{{ val(t.risk) }}</td>
+  <td data-label="Detalle">{% if t.id %}<a href="/transactions/{{ t.id }}">Ver movimiento</a>{% else %}<span class="na">No disponible</span>{% endif %}</td>
 </tr>{% endfor %}</tbody></table></div>
 {% endif %}
 {% if offset > 0 or more %}

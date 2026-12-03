@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% from "_macros.html" import val, card_type %}
+{% block title %}Simular compra{% endblock %}
+{% block content %}
+{# La compra se valida y revisa antes de que el segundo formulario la envíe a MKD. #}
+<section class="narrow card-box">
+  <h1>Simular compra</h1>
+  <ol class="steps" aria-label="Progreso">
+    <li{% if not review %} class="current"{% endif %}>1. Datos de la compra</li>
+    <li{% if review %} class="current"{% endif %}>2. Revisar y enviar</li>
+  </ol>
+  <p class="status-lead">La simulación enviará una autorización a MKD Fintech y creará un movimiento de prueba.</p>
+  <dl class="facts">
+    <dt>Tarjeta</dt><dd>{{ card_type(card.type) }} · {{ val(card.masked) }}</dd>
+    <dt>Identificador</dt><dd class="num">{{ card.id }}</dd>
+  </dl>
+  {% if errors %}<div class="flash error" role="alert"><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+  {% if review %}
+    <dl class="facts">
+      <dt>Importe</dt><dd class="num">{{ clean.amount }}</dd>
+      <dt>Comercio</dt><dd>{{ clean.merchant_name }}</dd>
+      <dt>País</dt><dd>{{ clean.merchant_country }}</dd>
+      <dt>MCC</dt><dd>{{ clean.mcc }}</dd>
+    </dl>
+    <form method="post" action="/cards/{{ card.id }}/authorize/submit">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <input type="hidden" name="idem_nonce" value="{{ idem_nonce }}">
+      <input type="hidden" name="amount" value="{{ clean.amount }}">
+      <input type="hidden" name="merchant_name" value="{{ clean.merchant_name }}">
+      <input type="hidden" name="merchant_country" value="{{ clean.merchant_country }}">
+      <input type="hidden" name="mcc" value="{{ clean.mcc }}">
+      <p class="actions">
+        <button class="btn primary" type="submit">Confirmar simulación</button>
+        <a class="btn" href="/cards">Cancelar</a>
+      </p>
+    </form>
+  {% else %}
+    <form method="post" action="/cards/{{ card.id }}/authorize/review">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <label class="field">Importe
+        <input name="amount" inputmode="decimal" required placeholder="Ej. 25.50" value="{{ values.amount or '' }}">
+        <span class="hint">Debe ser mayor que 0 y no superar 5000.</span>
+      </label>
+      <label class="field">Nombre del comercio
+        <input name="merchant_name" minlength="2" maxlength="120" required value="{{ values.merchant_name or '' }}">
+      </label>
+      <label class="field">País del comercio
+        <input name="merchant_country" minlength="2" maxlength="2" value="{{ values.merchant_country or 'ES' }}">
+      </label>
+      <label class="field">MCC
+        <input name="mcc" inputmode="numeric" minlength="4" maxlength="4" pattern="[0-9]{4}" required
+               placeholder="Ej. 5411" value="{{ values.mcc or '' }}">
+      </label>
+      <p class="actions">
+        <button class="btn primary" type="submit">Revisar compra</button>
+        <a class="btn" href="/cards">Cancelar</a>
+      </p>
+    </form>
+  {% endif %}
+</section>
+{% endblock %}

@@ -21,7 +21,7 @@ def test_lista_vacia(settings):
     async def go():
         c = MKDClient(settings)
         with respx.mock(base_url=BASE) as m:
-            m.post("/auth/token").respond(200, json={"access_token": "t", "expires_in": 300})
+            token = m.post("/auth/token").respond(200, json={"access_token": "t", "expires_in": 300})
             m.get("/cards").respond(200, json=[])
             return await c.list_cards()
     assert run(go()) == []
@@ -63,6 +63,51 @@ def test_token_caducado_se_renueva_una_vez(settings):
     assert run(go()) == 2
 
 
+def test_cliente_llama_a_todas_las_operaciones_publicas(settings):
+    """El cliente autentica una vez y cubre cada operación del contrato público MKD."""
+    async def go():
+        c = MKDClient(settings)
+        with respx.mock(base_url=BASE) as m:
+            token = m.post("/auth/token").respond(200, json={"access_token": "t", "expires_in": 300})
+            me = m.get("/auth/me").respond(200, json={"group_id": "g", "scopes": ["cards:read"]})
+            cards = m.get("/cards").respond(200, json=[])
+            card = m.get("/cards/card-1").respond(200, json={"id": "card-1"})
+            create = m.post("/cards/virtual").respond(201, json={"id": "new-card"})
+            auth = m.post("/cards/card-1/authorize").respond(201, json={"id": "tx-2"})
+            revoke = m.post("/cards/card-1/revoke").respond(200, json={"id": "card-1"})
+            unblock = m.post("/cards/card-main/unblock-requests").respond(201, json={"id": "alert-2"})
+            transactions = m.get("/transactions").respond(200, json=[])
+            tx = m.get("/transactions/tx-1").respond(200, json={"id": "tx-1"})
+            alerts = m.get("/alerts").respond(200, json=[])
+            alert = m.get("/alerts/alert-1").respond(200, json={"id": "alert-1"})
+            ack = m.post("/alerts/alert-1/acknowledge").respond(200, json={"status": "ACKNOWLEDGED"})
+            identity = await c.get_group_identity()
+            card_rows = await c.list_cards()
+            card_details = await c.get_card("card-1")
+            new_card = await c.create_virtual({"usage_type": "PERMANENT", "limit": "10"})
+            await c.authorize_transaction("card-1", {"amount": "5.00"})
+            await c.revoke("card-1")
+            await c.unblock("card-main", "Motivo")
+            transaction_rows = await c.list_transactions(limit=25, offset=0)
+            transaction = await c.get_transaction("tx-1")
+            alert_rows = await c.list_alerts(limit=25, offset=0)
+            details = await c.get_alert("alert-1")
+            acknowledged = await c.acknowledge_alert("alert-1")
+            return (identity, card_rows, card_details, new_card, transaction_rows, transaction, alert_rows, details,
+                    acknowledged, (token, me, cards, card, create, auth, revoke, unblock, transactions, tx,
+                                   alerts, alert, ack))
+
+    identity, card_rows, card_details, new_card, transaction_rows, transaction, alert_rows, details, \
+        acknowledged, routes = run(go())
+
+    assert identity["group_id"] == "g"
+    assert card_rows == [] and card_details["id"] == "card-1" and new_card["id"] == "new-card"
+    assert transaction_rows == [] and transaction["id"] == "tx-1"
+    assert alert_rows == [] and details["id"] == "alert-1"
+    assert acknowledged["status"] == "ACKNOWLEDGED"
+    assert all(route.called for route in routes)
+
+
 def test_enmascarado_y_datos_ausentes():
     """Se muestran solo los últimos cuatro dígitos y no se inventan datos ausentes."""
     assert sc.mask_card({"number": "4111 1111 1111 1234"}) == "•••• 1234"
@@ -91,3 +136,20 @@ def test_tarjeta_con_formato_real_de_la_api():
     assert main["usage_label"] == "No aplica"
     ok, _ = sc.validate_virtual({"usage_type": "SINGLE_USE", "limit": "10", "allowed_mcc": "5411"})
     assert sc.build_virtual_payload(ok)["allowed_mcc"] == "5411"
+
+
+def test_validacion_datos_de_autorizacion():
+    """La simulación aplica los límites publicados por el esquema OpenAPI."""
+    clean, errors = sc.validate_authorization({
+        "amount": "25,50", "merchant_name": "Tienda", "merchant_country": "es", "mcc": "5411",
+    })
+    assert clean == {"amount": "25.50", "merchant_name": "Tienda", "merchant_country": "ES", "mcc": "5411"}
+    assert errors == []
+    for bad in (
+        {"amount": "0", "merchant_name": "Tienda", "mcc": "5411"},
+        {"amount": "5000.01", "merchant_name": "Tienda", "mcc": "5411"},
+        {"amount": "5", "merchant_name": "A", "mcc": "5411"},
+        {"amount": "5", "merchant_name": "Tienda", "merchant_country": "ESP", "mcc": "5411"},
+        {"amount": "5", "merchant_name": "Tienda", "mcc": "54a1"},
+    ):
+        assert sc.validate_authorization(bad)[0] is None
