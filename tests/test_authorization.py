@@ -300,11 +300,12 @@ def test_doble_envio_accion_tarjeta_bloqueado(env):
 
 
 def test_desbloqueo_valida_motivo_y_solo_main(env):
-    """El desbloqueo es una solicitud de la tarjeta principal y exige motivo."""
+    """La solicitud requiere una tarjeta principal bloqueada y un motivo válido."""
     client, csrf = login(env, "gestion")
     bad_card = client.post(f"/cards/{CARD_ID}/unblock", data={"csrf_token": csrf, "reason": "Motivo válido"})
     assert bad_card.status_code == 303 and env[2].calls == []
 
+    env[2].cards[0]["status"] = "BLOCKED"
     short_reason = client.post(f"/cards/{MAIN_ID}/unblock", data={"csrf_token": csrf, "reason": "ab"})
     assert short_reason.status_code == 303 and short_reason.headers["location"] == f"/cards/{MAIN_ID}/unblock"
     assert env[2].calls == []
@@ -312,6 +313,24 @@ def test_desbloqueo_valida_motivo_y_solo_main(env):
     ok = client.post(f"/cards/{MAIN_ID}/unblock", data={"csrf_token": csrf, "reason": "Tarjeta bloqueada por error"})
     assert ok.status_code == 303
     assert env[2].calls == [("unblock", MAIN_ID, "Tarjeta bloqueada por error")]
+
+
+def test_tarjeta_principal_activa_no_ofrece_ni_acepta_desbloqueo(env):
+    """Una tarjeta principal activa no muestra ni admite la solicitud de desbloqueo."""
+    client, csrf = login(env, "gestion")
+
+    cards = client.get("/cards")
+    detail = client.get(f"/cards/{MAIN_ID}")
+    confirm = client.get(f"/cards/{MAIN_ID}/unblock")
+    submit = client.post(f"/cards/{MAIN_ID}/unblock", data={
+        "csrf_token": csrf, "reason": "Solicito el desbloqueo",
+    })
+
+    assert "Solicitar desbloqueo" not in cards.text
+    assert "Solicitar desbloqueo" not in detail.text
+    assert confirm.status_code == 303 and confirm.headers["location"] == "/cards"
+    assert submit.status_code == 303 and submit.headers["location"] == "/cards"
+    assert env[2].calls == []
 
 
 def test_filtros_movimientos_fecha_invalida_avisa(env):

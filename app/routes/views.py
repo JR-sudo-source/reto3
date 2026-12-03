@@ -38,8 +38,11 @@ async def _find_card(request: Request, card_id: str) -> dict:
 def _problem(action: str, card: dict) -> str | None:
     """Comprueba que la operación solicitada corresponde al tipo y estado de la tarjeta."""
     t, st = card["type"], card["status"]
-    if action == "unblock" and t not in (None, "MAIN"):
-        return "Solo se puede solicitar el desbloqueo de la tarjeta principal."
+    if action == "unblock":
+        if t != "MAIN":
+            return "Solo se puede solicitar el desbloqueo de la tarjeta principal."
+        if st != "BLOCKED":
+            return "Solo se puede solicitar el desbloqueo de una tarjeta bloqueada."
     if action == "revoke":
         if t not in (None, "VIRTUAL"):
             return "Solo se pueden revocar tarjetas virtuales."

@@ -27,7 +27,7 @@
     {% endif %}
     {% if card.type == 'VIRTUAL' and card.status not in ('REVOKED','USED') %}
       <a class="btn danger" href="/cards/{{ card.id }}/revoke">Revocar tarjeta</a>
-    {% elif card.type == 'MAIN' %}
+    {% elif card.type == 'MAIN' and card.status == 'BLOCKED' %}
       <a class="btn" href="/cards/{{ card.id }}/unblock">Solicitar desbloqueo</a>
     {% endif %}
   </p>

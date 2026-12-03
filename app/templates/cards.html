@@ -46,7 +46,7 @@
   {% if can_manage %}<td data-label="Acciones"><div class="row-actions">
     {# Las operaciones disponibles dependen del tipo y estado de cada tarjeta. #}
     <a class="action-link" href="/cards/{{ c.id }}">Ver detalle</a>
-    {% if c.type == 'MAIN' %}
+    {% if c.type == 'MAIN' and c.status == 'BLOCKED' %}
       <a class="action-link" href="/cards/{{ c.id }}/unblock">Solicitar desbloqueo</a>
     {% elif c.type == 'VIRTUAL' %}
       {% if c.status == 'ACTIVE' %}<a class="action-link" href="/cards/{{ c.id }}/authorize">Simular compra</a>{% endif %}
