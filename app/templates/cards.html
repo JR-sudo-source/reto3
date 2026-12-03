@@ -33,15 +33,15 @@
 <tbody>
 {% for c in cards %}
 <tr>
-  <td>{{ card_type(c.type) }}</td>
-  <td class="num">{{ c.id[:8] if c.id else '' }}</td>
-  <td>{% if c.masked %}<span class="pan">{{ c.masked }}</span>{% else %}{{ val(c.masked) }}{% endif %}</td>
-  <td>{{ badge(c.status) }}</td>
-  <td>{{ val(c.usage_label) }}</td>
-  <td class="num">{{ val(c.limit) }}</td>
-  <td class="num">{{ val(c.available) }}</td>
-  <td>{{ val(c.expires) }}</td>
-  {% if can_manage %}<td><div class="row-actions">
+  <td data-label="Tipo">{{ card_type(c.type) }}</td>
+  <td class="num" data-label="Referencia">{{ c.id[:8] if c.id else '' }}</td>
+  <td data-label="Número">{% if c.masked %}<span class="pan">{{ c.masked }}</span>{% else %}{{ val(c.masked) }}{% endif %}</td>
+  <td data-label="Estado">{{ badge(c.status) }}</td>
+  <td data-label="Uso">{{ val(c.usage_label) }}</td>
+  <td class="num" data-label="Límite">{{ val(c.limit) }}</td>
+  <td class="num" data-label="Disponible">{{ val(c.available) }}</td>
+  <td data-label="Caduca">{{ val(c.expires) }}</td>
+  {% if can_manage %}<td data-label="Acciones"><div class="row-actions">
     {# Las operaciones disponibles dependen del tipo y estado de cada tarjeta. #}
     {% if c.type == 'MAIN' %}
       <a class="action-link" href="/cards/{{ c.id }}/unblock">Solicitar desbloqueo</a>

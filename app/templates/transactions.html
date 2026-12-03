@@ -25,11 +25,11 @@
 <div class="scroll"><table>
 <thead><tr><th>Fecha</th><th>Importe</th><th>Comercio o descripción</th><th>Estado</th><th>Riesgo</th></tr></thead>
 <tbody>{% for t in rows %}<tr>
-  <td class="num">{{ val(t.date) }}</td>
-  <td class="num">{{ val(t.amount) }}</td>
-  <td>{{ val(t.merchant) }}</td>
-  <td>{{ badge(t.status) }}</td>
-  <td>{{ val(t.risk) }}</td>
+  <td class="num" data-label="Fecha">{{ val(t.date) }}</td>
+  <td class="num" data-label="Importe">{{ val(t.amount) }}</td>
+  <td data-label="Comercio o descripción">{{ val(t.merchant) }}</td>
+  <td data-label="Estado">{{ badge(t.status) }}</td>
+  <td data-label="Riesgo">{{ val(t.risk) }}</td>
 </tr>{% endfor %}</tbody></table></div>
 {% endif %}
 {% if offset > 0 or more %}

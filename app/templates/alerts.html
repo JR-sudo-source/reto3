@@ -22,10 +22,10 @@
 <div class="scroll"><table>
 <thead><tr><th>Fecha</th><th>Severidad</th><th>Estado</th><th>Detalle</th></tr></thead>
 <tbody>{% for a in rows %}<tr>
-  <td class="num">{{ val(a.date) }}</td>
-  <td>{{ badge(a.severity) }}</td>
-  <td>{{ badge(a.status) }}</td>
-  <td>{{ val(a.message) }}</td>
+  <td class="num" data-label="Fecha">{{ val(a.date) }}</td>
+  <td data-label="Severidad">{{ badge(a.severity) }}</td>
+  <td data-label="Estado">{{ badge(a.status) }}</td>
+  <td data-label="Detalle">{{ val(a.message) }}</td>
 </tr>{% endfor %}</tbody></table></div>
 {% endif %}
 {% if offset > 0 or more %}
