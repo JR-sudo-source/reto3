@@ -9,6 +9,7 @@ from fastapi.responses import RedirectResponse
 from .. import audit
 from ..mkd import schemas as sc
 from ..mkd.client import MKDError, MKDRejected, MKDUnavailable
+from ..mkd.models import Alert, Card
 from ..security.rbac import check_csrf, consume_nonce, issue_nonce, manage_access, view_access
 from ..web import flash, now_str, render
 
@@ -25,28 +26,26 @@ def _uuid(value: str) -> str:
         raise HTTPException(404)
 
 
-async def _find_card(request: Request, card_id: str) -> dict:
+async def _find_card(request: Request, card_id: str) -> Card:
     """La tarjeta debe pertenecer al grupo (aparecer en el listado de las credenciales del servidor)."""
     cid = _uuid(card_id)
-    for raw in await request.app.state.mkd.list_cards():
-        card = sc.view_card(raw)
-        if card["id"] == cid:
+    for card in await request.app.state.mkd.list_cards():
+        if card.id == cid:
             return card
     raise HTTPException(404)
 
 
-def _problem(action: str, card: dict) -> str | None:
+def _problem(action: str, card: Card) -> str | None:
     """Comprueba que la operación solicitada corresponde al tipo y estado de la tarjeta."""
-    t, st = card["type"], card["status"]
     if action == "unblock":
-        if t != "MAIN":
+        if card.type != "MAIN":
             return "Solo se puede solicitar el desbloqueo de la tarjeta principal."
-        if st != "BLOCKED":
+        if not card.can_request_unblock:
             return "Solo se puede solicitar el desbloqueo de una tarjeta bloqueada."
     if action == "revoke":
-        if t not in (None, "VIRTUAL"):
+        if card.type != "VIRTUAL":
             return "Solo se pueden revocar tarjetas virtuales."
-        if st in ("REVOKED", "USED"):
+        if not card.can_revoke:
             return "Esta tarjeta ya no está activa."
     return None
 
@@ -55,7 +54,7 @@ def _problem(action: str, card: dict) -> str | None:
 @router.get("/cards")
 async def cards_page(request: Request, sess=Depends(view_access)):
     """Muestra tarjetas devueltas por MKD para las credenciales de este grupo."""
-    cards = [sc.view_card(c) for c in await request.app.state.mkd.list_cards()]
+    cards = await request.app.state.mkd.list_cards()
     return render(request, "cards.html", sess, active="cards", cards=cards, fetched=now_str())
 
 
@@ -63,7 +62,7 @@ async def cards_page(request: Request, sess=Depends(view_access)):
 async def card_detail(request: Request, card_id: str, sess=Depends(view_access)):
     """Muestra el detalle completo de una tarjeta que pertenece al grupo MKD."""
     card = await _find_card(request, card_id)
-    card = sc.view_card(await request.app.state.mkd.get_card(card["id"]))
+    card = await request.app.state.mkd.get_card(card.id)
     return render(request, "card_detail.html", sess, active="cards", card=card)
 
 
@@ -105,7 +104,7 @@ async def transactions_page(request: Request, status: str | None = None, risk_le
          "from": parsed_from, "to": parsed_to}
     params = {k: v for k, v in f.items() if v}
     rows = await request.app.state.mkd.list_transactions(limit=PAGE, offset=offset, **params)
-    return render(request, "transactions.html", sess, active="transactions", rows=[sc.view_tx(r) for r in rows],
+    return render(request, "transactions.html", sess, active="transactions", rows=rows,
                   f=f, offset=offset, page=PAGE, more=len(rows) >= PAGE, fetched=now_str(),
                   statuses=sc.TX_STATUS, risks=sc.RISK_LEVELS, qs=urlencode(params), filter_error=filter_error)
 
@@ -115,12 +114,11 @@ async def transaction_detail(request: Request, transaction_id: str, sess=Depends
     """Muestra los datos completos de una transacción devuelta por MKD."""
     tid = _uuid(transaction_id)
     try:
-        raw = await request.app.state.mkd.get_transaction(tid)
+        tx = await request.app.state.mkd.get_transaction(tid)
     except MKDRejected as e:
         if e.status == 404:
             raise HTTPException(404) from e
         raise
-    tx = sc.view_tx(raw)
     return render(request, "transaction_detail.html", sess, active="transactions", tx=tx)
 
 
@@ -131,7 +129,7 @@ async def alerts_page(request: Request, status: str | None = None, severity: str
     f = {"status": _filters(status, sc.ALERT_STATUS), "severity": _filters(severity, sc.SEVERITIES)}
     params = {k: v for k, v in f.items() if v}
     rows = await request.app.state.mkd.list_alerts(limit=PAGE, offset=offset, **params)
-    return render(request, "alerts.html", sess, active="alerts", rows=[sc.view_alert(r) for r in rows], f=f,
+    return render(request, "alerts.html", sess, active="alerts", rows=rows, f=f,
                   offset=offset, page=PAGE, more=len(rows) >= PAGE, fetched=now_str(),
                   statuses=sc.ALERT_STATUS, severities=sc.SEVERITIES, qs=urlencode(params))
 
@@ -142,13 +140,12 @@ async def alert_detail(request: Request, alert_id: str, sess=Depends(view_access
     aid = _uuid(alert_id)
     alert = await _read_alert(request, aid)
     ack_nonce = None
-    if request.app.state.settings.role_gestion in sess.data.get("roles", []) \
-            and alert["status"] == "OPEN":
+    if request.app.state.settings.role_gestion in sess.data.get("roles", []) and alert.can_acknowledge:
         ack_nonce = issue_nonce(sess, f"ack_alert:{aid}")
     return render(request, "alert_detail.html", sess, active="alerts", alert=alert, ack_nonce=ack_nonce)
 
 
-async def _read_alert(request: Request, alert_id: str) -> dict:
+async def _read_alert(request: Request, alert_id: str) -> Alert:
     """Lee una alerta y conserva el 404 cuando MKD no la encuentra para este grupo."""
     try:
         raw = await request.app.state.mkd.get_alert(alert_id)
@@ -156,7 +153,7 @@ async def _read_alert(request: Request, alert_id: str) -> dict:
         if e.status == 404:
             raise HTTPException(404) from e
         raise
-    return sc.view_alert(raw)
+    return raw
 
 
 @router.post("/alerts/{alert_id}/acknowledge")
@@ -166,7 +163,7 @@ async def acknowledge_alert(request: Request, alert_id: str, csrf_token: str = F
     check_csrf(request, sess, csrf_token)
     aid = _uuid(alert_id)
     alert = await _read_alert(request, aid)
-    if alert["status"] != "OPEN":
+    if not alert.can_acknowledge:
         flash(sess, "error", "Solo se pueden confirmar alertas que estén abiertas.")
         return RedirectResponse(f"/alerts/{aid}", 303)
     nonce_key = f"ack_alert:{aid}"
@@ -190,7 +187,7 @@ async def acknowledge_alert(request: Request, alert_id: str, csrf_token: str = F
         audit.event("manage_operation", user, "acknowledge_alert", "error", alert=aid, status=e.status)
         flash(sess, "error", e.user_message)
     else:
-        if isinstance(result, dict) and sc.upper(result.get("status")) == "ACKNOWLEDGED":
+        if result.status == "ACKNOWLEDGED":
             audit.event("manage_operation", user, "acknowledge_alert", "ok", alert=aid)
             flash(sess, "ok", "Alerta confirmada.")
         else:
@@ -261,11 +258,11 @@ async def create_virtual(request: Request, csrf_token: str = Form(""), idem_nonc
 
 
 # ------------------------------------------------------------------ gestión: simular compras
-def _authorization_card_problem(card: dict) -> str | None:
+def _authorization_card_problem(card: Card) -> str | None:
     """Limita la simulación de compras a tarjetas virtuales que estén activas."""
-    if card["type"] != "VIRTUAL":
+    if card.type != "VIRTUAL":
         return "Solo se pueden simular compras con tarjetas virtuales."
-    if card["status"] != "ACTIVE":
+    if not card.can_authorize:
         return "Solo se pueden simular compras con tarjetas virtuales activas."
     return None
 
@@ -298,7 +295,7 @@ async def review_authorization(request: Request, card_id: str, csrf_token: str =
     if errors:
         return render(request, "authorize.html", sess, status=400, active="cards", card=card, review=False,
                       values=raw, errors=errors)
-    idem_nonce = issue_nonce(sess, f"authorize:{card['id']}")
+    idem_nonce = issue_nonce(sess, f"authorize:{card.id}")
     return render(request, "authorize.html", sess, active="cards", card=card, review=True, values=raw,
                   clean=clean, idem_nonce=idem_nonce, errors=[])
 
@@ -320,44 +317,43 @@ async def run_authorization(request: Request, card_id: str, csrf_token: str = Fo
     })
     if errors:
         flash(sess, "error", "Los datos de la compra no son válidos. No se ha enviado ninguna operación.")
-        return RedirectResponse(f"/cards/{card['id']}/authorize", 303)
-    if not idem_nonce or not consume_nonce(sess, f"authorize:{card['id']}", idem_nonce):
+        return RedirectResponse(f"/cards/{card.id}/authorize", 303)
+    if not idem_nonce or not consume_nonce(sess, f"authorize:{card.id}", idem_nonce):
         flash(sess, "error", "Esta operación ya fue enviada. Comprueba los movimientos antes de reintentarla.")
         return RedirectResponse("/transactions", 303)
 
     user = sess.data["user"]["username"]
     try:
-        transaction = await request.app.state.mkd.authorize_transaction(card["id"], clean)
+        transaction = await request.app.state.mkd.authorize_transaction(card.id, clean)
     except MKDRejected as e:
-        audit.event("manage_operation", user, "authorize_transaction", "rejected", card=card["id"],
+        audit.event("manage_operation", user, "authorize_transaction", "rejected", card=card.id,
                     status=e.status)
         flash(sess, "error", f"No se ha podido simular la compra. {e.user_message}")
-        return RedirectResponse(f"/cards/{card['id']}/authorize", 303)
+        return RedirectResponse(f"/cards/{card.id}/authorize", 303)
     except MKDUnavailable:
-        audit.event("manage_operation", user, "authorize_transaction", "unavailable", card=card["id"])
+        audit.event("manage_operation", user, "authorize_transaction", "unavailable", card=card.id)
         flash(sess, "warn", "No se pudo confirmar el resultado porque MKD Fintech no responde. "
                             "Comprueba los movimientos antes de repetir la simulación.")
         return RedirectResponse("/transactions", 303)
     except MKDError as e:
-        audit.event("manage_operation", user, "authorize_transaction", "error", card=card["id"], status=e.status)
+        audit.event("manage_operation", user, "authorize_transaction", "error", card=card.id, status=e.status)
         flash(sess, "error", e.user_message)
         return RedirectResponse("/transactions", 303)
 
-    if not isinstance(transaction, dict) or not transaction.get("id"):
-        audit.event("manage_operation", user, "authorize_transaction", "unexpected_response", card=card["id"])
+    if not transaction.id:
+        audit.event("manage_operation", user, "authorize_transaction", "unexpected_response", card=card.id)
         flash(sess, "warn", "La solicitud se envió, pero MKD no devolvió un identificador de movimiento. "
                             "Revisa los movimientos antes de repetirla.")
         return RedirectResponse("/transactions", 303)
-    tx = sc.view_tx(transaction)
     try:
-        transaction_id = _uuid(tx["id"])
+        transaction_id = _uuid(transaction.id)
     except HTTPException:
-        audit.event("manage_operation", user, "authorize_transaction", "unexpected_response", card=card["id"])
+        audit.event("manage_operation", user, "authorize_transaction", "unexpected_response", card=card.id)
         flash(sess, "warn", "La solicitud se envió, pero MKD devolvió un identificador de movimiento no válido. "
                             "Revisa los movimientos antes de repetirla.")
         return RedirectResponse("/transactions", 303)
-    audit.event("manage_operation", user, "authorize_transaction", "ok", card=card["id"], status=tx["status"])
-    flash(sess, "ok", f"Simulación completada. Resultado: {tx['status'] or 'no disponible'}.")
+    audit.event("manage_operation", user, "authorize_transaction", "ok", card=card.id, status=transaction.status)
+    flash(sess, "ok", f"Simulación completada. Resultado: {transaction.status or 'no disponible'}.")
     return RedirectResponse(f"/transactions/{transaction_id}", 303)
 
 
@@ -372,7 +368,7 @@ async def confirm_action(request: Request, card_id: str, action: str, sess=Depen
     if problem:
         flash(sess, "error", problem)
         return RedirectResponse("/cards", 303)
-    idem_nonce = issue_nonce(sess, f"action:{card['id']}:{action}")
+    idem_nonce = issue_nonce(sess, f"action:{card.id}:{action}")
     return render(request, "confirm.html", sess, active="cards", card=card, action=action, label=ACTIONS[action],
                   idem_nonce=idem_nonce)
 
@@ -394,31 +390,31 @@ async def run_action(request: Request, card_id: str, action: str, csrf_token: st
     if action == "unblock" and not 3 <= len(reason) <= 280:
         # El motivo explica a MKD por qué se solicita reactivar la tarjeta principal.
         flash(sess, "error", "Indica un motivo de entre 3 y 280 caracteres.")
-        return RedirectResponse(f"/cards/{card['id']}/unblock", 303)
-    if not consume_nonce(sess, f"action:{card['id']}:{action}", idem_nonce):
+        return RedirectResponse(f"/cards/{card.id}/unblock", 303)
+    if not consume_nonce(sess, f"action:{card.id}:{action}", idem_nonce):
         flash(sess, "error", "Esta operación ya fue enviada. Comprueba el estado de la tarjeta antes de reintentar.")
         return RedirectResponse("/cards", 303)
     user = sess.data["user"]["username"]
     name = f"{action}_card"
     try:
         if action == "revoke":
-            await mkd.revoke(card["id"])
+            await mkd.revoke(card.id)
         else:
-            await mkd.unblock(card["id"], reason)
+            await mkd.unblock(card.id, reason)
     except MKDRejected as e:
-        audit.event("manage_operation", user, name, "rejected", card=card["id"], status=e.status)
+        audit.event("manage_operation", user, name, "rejected", card=card.id, status=e.status)
         flash(sess, "error", f"No se ha realizado la operación. {e.user_message}")
     except MKDUnavailable:
-        audit.event("manage_operation", user, name, "unavailable", card=card["id"])
+        audit.event("manage_operation", user, name, "unavailable", card=card.id)
         flash(sess, "error", "No se ha podido confirmar la operación porque MKD Fintech no responde. "
                              "Comprueba el estado de la tarjeta antes de repetirla.")
     except MKDError as e:
-        audit.event("manage_operation", user, name, "error", card=card["id"], status=e.status)
+        audit.event("manage_operation", user, name, "error", card=card.id, status=e.status)
         flash(sess, "error", e.user_message)
     else:
-        audit.event("manage_operation", user, name, "ok", card=card["id"])
+        audit.event("manage_operation", user, name, "ok", card=card.id)
         try:  # se consulta de nuevo el estado real en MKD Fintech; nunca se simula en local
-            state = sc.view_card(await mkd.get_card(card["id"]))["status"] or "no disponible"
+            state = (await mkd.get_card(card.id)).status or "no disponible"
         except MKDError:
             state = "no disponible"
         done = {"revoke": "Tarjeta revocada.",

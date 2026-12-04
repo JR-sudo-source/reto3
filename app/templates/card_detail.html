@@ -22,12 +22,12 @@
   </dl>
   {% if can_manage %}
   <p class="actions">
-    {% if card.type == 'VIRTUAL' and card.status == 'ACTIVE' %}
+    {% if card.can_authorize %}
       <a class="btn primary" href="/cards/{{ card.id }}/authorize">Simular compra</a>
     {% endif %}
-    {% if card.type == 'VIRTUAL' and card.status not in ('REVOKED','USED') %}
+    {% if card.can_revoke %}
       <a class="btn danger" href="/cards/{{ card.id }}/revoke">Revocar tarjeta</a>
-    {% elif card.type == 'MAIN' and card.status == 'BLOCKED' %}
+    {% elif card.can_request_unblock %}
       <a class="btn" href="/cards/{{ card.id }}/unblock">Solicitar desbloqueo</a>
     {% endif %}
   </p>

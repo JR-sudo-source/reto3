@@ -49,8 +49,8 @@
     {% if c.type == 'MAIN' and c.status == 'BLOCKED' %}
       <a class="action-link" href="/cards/{{ c.id }}/unblock">Solicitar desbloqueo</a>
     {% elif c.type == 'VIRTUAL' %}
-      {% if c.status == 'ACTIVE' %}<a class="action-link" href="/cards/{{ c.id }}/authorize">Simular compra</a>{% endif %}
-      {% if c.status not in ('REVOKED','USED') %}<a class="action-link danger" href="/cards/{{ c.id }}/revoke">Revocar</a>{% endif %}
+      {% if c.can_authorize %}<a class="action-link" href="/cards/{{ c.id }}/authorize">Simular compra</a>{% endif %}
+      {% if c.can_revoke %}<a class="action-link danger" href="/cards/{{ c.id }}/revoke">Revocar</a>{% endif %}
     {% endif %}
   </div></td>{% endif %}
 </tr>

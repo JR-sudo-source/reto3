@@ -5,6 +5,9 @@ import time
 
 import httpx
 
+from . import schemas as sc
+from .models import Alert, Card, GroupIdentity, Transaction
+
 
 class MKDError(Exception):
     """Error general del servicio MKD con un mensaje seguro para mostrar al usuario."""
@@ -122,51 +125,52 @@ class MKDClient:
         return _json(r)
 
     # --- lectura ---
-    async def get_group_identity(self) -> dict:
+    async def get_group_identity(self) -> GroupIdentity:
         """Lee el grupo y los permisos asociados a las credenciales de MKD configuradas."""
-        return await self._request("GET", "/auth/me")
+        return sc.view_group_identity(await self._request("GET", "/auth/me"))
 
-    async def list_cards(self) -> list:
-        """Lee las tarjetas que pertenecen a las credenciales configuradas para el grupo."""
-        return _items(await self._request("GET", "/cards"))
+    async def list_cards(self) -> list[Card]:
+        """Lee las tarjetas del grupo y convierte cada respuesta en un objeto Card."""
+        return [sc.view_card(card) for card in _items(await self._request("GET", "/cards"))]
 
-    async def get_card(self, card_id: str) -> dict:
-        """Vuelve a consultar una tarjeta después de realizar una operación."""
-        return await self._request("GET", f"/cards/{card_id}")
+    async def get_card(self, card_id: str) -> Card:
+        """Vuelve a consultar una tarjeta y la devuelve como un objeto Card."""
+        return sc.view_card(await self._request("GET", f"/cards/{card_id}"))
 
-    async def list_transactions(self, **params) -> list:
-        """Lee movimientos aplicando filtros y paginación."""
-        return _items(await self._request("GET", "/transactions", params=params))
+    async def list_transactions(self, **params) -> list[Transaction]:
+        """Lee movimientos y convierte cada respuesta en un objeto Transaction."""
+        return [sc.view_tx(tx) for tx in _items(await self._request("GET", "/transactions", params=params))]
 
-    async def get_transaction(self, transaction_id: str) -> dict:
-        """Lee el detalle de un movimiento del grupo."""
-        return await self._request("GET", f"/transactions/{transaction_id}")
+    async def get_transaction(self, transaction_id: str) -> Transaction:
+        """Lee y convierte el detalle de un movimiento."""
+        return sc.view_tx(await self._request("GET", f"/transactions/{transaction_id}"))
 
-    async def list_alerts(self, **params) -> list:
-        """Lee alertas aplicando filtros y paginación."""
-        return _items(await self._request("GET", "/alerts", params=params))
+    async def list_alerts(self, **params) -> list[Alert]:
+        """Lee alertas y convierte cada respuesta en un objeto Alert."""
+        return [sc.view_alert(alert) for alert in _items(await self._request("GET", "/alerts", params=params))]
 
-    async def get_alert(self, alert_id: str) -> dict:
-        """Lee el detalle de una alerta del grupo."""
-        return await self._request("GET", f"/alerts/{alert_id}")
+    async def get_alert(self, alert_id: str) -> Alert:
+        """Lee y convierte el detalle de una alerta."""
+        return sc.view_alert(await self._request("GET", f"/alerts/{alert_id}"))
 
     # --- gestión ---
-    async def create_virtual(self, payload: dict) -> dict:
-        """Solicita a MKD crear una tarjeta virtual con los datos ya validados."""
-        return await self._request("POST", "/cards/virtual", json=payload)
+    async def create_virtual(self, payload: dict) -> Card:
+        """Solicita una tarjeta virtual y devuelve la tarjeta creada como objeto."""
+        return sc.view_card(await self._request("POST", "/cards/virtual", json=payload))
 
-    async def authorize_transaction(self, card_id: str, payload: dict) -> dict:
-        """Simula una compra con una tarjeta virtual y devuelve la transacción resultante."""
-        return await self._request("POST", f"/cards/{card_id}/authorize", json=payload)
+    async def authorize_transaction(self, card_id: str, payload: dict) -> Transaction:
+        """Simula una compra y devuelve el movimiento creado como objeto."""
+        return sc.view_tx(await self._request("POST", f"/cards/{card_id}/authorize", json=payload))
 
-    async def revoke(self, card_id: str) -> dict:
-        """Solicita a MKD revocar una tarjeta virtual."""
-        return await self._request("POST", f"/cards/{card_id}/revoke")
+    async def revoke(self, card_id: str) -> Card:
+        """Revoca una tarjeta virtual y devuelve su estado actualizado."""
+        return sc.view_card(await self._request("POST", f"/cards/{card_id}/revoke"))
 
-    async def unblock(self, card_id: str, reason: str) -> dict:
-        """Envía una solicitud de desbloqueo con el motivo indicado."""
-        return await self._request("POST", f"/cards/{card_id}/unblock-requests", json={"reason": reason})
+    async def unblock(self, card_id: str, reason: str) -> Alert:
+        """Envía la solicitud de desbloqueo y devuelve la alerta que crea MKD."""
+        return sc.view_alert(await self._request("POST", f"/cards/{card_id}/unblock-requests",
+                                                 json={"reason": reason}))
 
-    async def acknowledge_alert(self, alert_id: str) -> dict:
-        """Confirma una alerta para el grupo autenticado en MKD."""
-        return await self._request("POST", f"/alerts/{alert_id}/acknowledge")
+    async def acknowledge_alert(self, alert_id: str) -> Alert:
+        """Confirma una alerta y devuelve su estado actualizado."""
+        return sc.view_alert(await self._request("POST", f"/alerts/{alert_id}/acknowledge"))

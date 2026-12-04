@@ -4,6 +4,8 @@ import re
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
+from .models import Alert, Card, GroupIdentity, Transaction
+
 TX_STATUS = ("AUTHORIZED", "DECLINED", "SETTLED")
 RISK_LEVELS = ("LOW", "MEDIUM", "HIGH")
 ALERT_STATUS = ("OPEN", "ACKNOWLEDGED")
@@ -51,71 +53,84 @@ def mask_card(c: dict) -> str | None:
     return f"•••• {digits}" if len(digits) == 4 else None
 
 
-def view_card(c: dict) -> dict:
-    """Convierte una respuesta MKD en los campos sencillos que usa la página de tarjetas."""
+def view_card(c: dict) -> Card:
+    """Convierte el JSON de MKD en un objeto tarjeta tipado y listo para la aplicación."""
     ctype = upper(pick(c, "type", "card_type"))
     single = c.get("is_single_use")
     usage = upper(pick(c, "usage_type", "usage"))
     if usage is None and ctype == "VIRTUAL" and isinstance(single, bool):
         usage = "SINGLE_USE" if single else "PERMANENT"
     labels = {"SINGLE_USE": "Un solo uso", "PERMANENT": "Permanente"}
-    return {
-        "id": str(c.get("id", "")).lower(),
-        "type": ctype,
-        "status": upper(c.get("status")),
-        "usage": usage,
-        "usage_label": labels.get(usage) if ctype != "MAIN" else "No aplica",
-        "masked": mask_card(c),
-        "available": text(pick(c, "available_limit")),
-        "limit": text(pick(c, "credit_limit", "limit", "spending_limit")),
-        "expires": fmt_dt(pick(c, "expires_at", "expiry_date", "expiration_date")),
-        "restriction": text(pick(c, "merchant_restriction")),
-        "allowed_mcc": text(pick(c, "allowed_mcc")),
-        "last_used": fmt_dt(pick(c, "last_used_at")),
-        "created": fmt_dt(pick(c, "created_at")),
-        "updated": fmt_dt(pick(c, "updated_at")),
-    }
+    return Card(
+        id=str(c.get("id", "")).lower(),
+        type=ctype,
+        status=upper(c.get("status")),
+        usage=usage,
+        usage_label=labels.get(usage) if ctype != "MAIN" else "No aplica",
+        masked=mask_card(c),
+        available=text(pick(c, "available_limit")),
+        limit=text(pick(c, "credit_limit", "limit", "spending_limit")),
+        expires=fmt_dt(pick(c, "expires_at", "expiry_date", "expiration_date")),
+        restriction=text(pick(c, "merchant_restriction")),
+        allowed_mcc=text(pick(c, "allowed_mcc")),
+        last_used=fmt_dt(pick(c, "last_used_at")),
+        created=fmt_dt(pick(c, "created_at")),
+        updated=fmt_dt(pick(c, "updated_at")),
+    )
 
 
-def view_tx(t: dict) -> dict:
-    """Prepara un movimiento para mostrarlo, sin inventar campos ausentes."""
+def view_tx(t: dict) -> Transaction:
+    """Convierte el JSON de MKD en un objeto movimiento tipado."""
     amount, cur = pick(t, "amount"), pick(t, "currency")
     score = pick(t, "risk_score")
     risk = upper(pick(t, "risk_level"))
-    return {
-        "id": text(t.get("id")),
-        "card_id": text(t.get("card_id")),
-        "date": fmt_dt(pick(t, "created_at", "timestamp", "date", "authorized_at")),
-        "amount": f"{amount} {cur}".strip() if amount is not None and cur else text(amount),
-        "currency": text(cur),
-        "merchant": text(pick(t, "merchant_name", "merchant", "description")),
-        "merchant_country": text(pick(t, "merchant_country")),
-        "mcc": text(pick(t, "mcc")),
-        "status": upper(t.get("status")),
-        "risk": f"{risk} ({score})" if risk and score is not None else risk,
-        "risk_flags": t.get("risk_flags") if isinstance(t.get("risk_flags"), list) else [],
-        "created_by": text(t.get("created_by")),
-        "settled_at": fmt_dt(t.get("settled_at")),
-        "scenario_run_id": text(t.get("scenario_run_id")),
-    }
+    flags = t.get("risk_flags")
+    return Transaction(
+        id=text(t.get("id")),
+        card_id=text(t.get("card_id")),
+        date=fmt_dt(pick(t, "created_at", "timestamp", "date", "authorized_at")),
+        amount=f"{amount} {cur}".strip() if amount is not None and cur else text(amount),
+        currency=text(cur),
+        merchant=text(pick(t, "merchant_name", "merchant", "description")),
+        merchant_country=text(pick(t, "merchant_country")),
+        mcc=text(pick(t, "mcc")),
+        status=upper(t.get("status")),
+        risk=f"{risk} ({score})" if risk and score is not None else risk,
+        risk_flags=tuple(str(flag) for flag in flags) if isinstance(flags, list) else (),
+        created_by=text(t.get("created_by")),
+        settled_at=fmt_dt(t.get("settled_at")),
+        scenario_run_id=text(t.get("scenario_run_id")),
+    )
 
 
-def view_alert(a: dict) -> dict:
-    """Prepara una alerta para mostrarla, admitiendo nombres alternativos de la API."""
-    return {
-        "id": text(a.get("id")),
-        "transaction_id": text(a.get("transaction_id")),
-        "type": upper(a.get("type")),
-        "title": text(a.get("title")),
-        "description": text(a.get("description")),
-        "recommended_action": text(a.get("recommended_action")),
-        "date": fmt_dt(pick(a, "created_at", "timestamp", "date")),
-        "resolved_at": fmt_dt(a.get("resolved_at")),
-        "scenario_run_id": text(a.get("scenario_run_id")),
-        "severity": upper(pick(a, "severity", "level")),
-        "status": upper(a.get("status")),
-        "message": text(pick(a, "message", "description", "title", "type")),
-    }
+def view_alert(a: dict) -> Alert:
+    """Convierte el JSON de MKD en un objeto alerta tipado."""
+    return Alert(
+        id=text(a.get("id")),
+        transaction_id=text(a.get("transaction_id")),
+        type=upper(a.get("type")),
+        title=text(a.get("title")),
+        description=text(a.get("description")),
+        recommended_action=text(a.get("recommended_action")),
+        date=fmt_dt(pick(a, "created_at", "timestamp", "date")),
+        resolved_at=fmt_dt(a.get("resolved_at")),
+        scenario_run_id=text(a.get("scenario_run_id")),
+        severity=upper(pick(a, "severity", "level")),
+        status=upper(a.get("status")),
+        message=text(pick(a, "message", "description", "title", "type")),
+    )
+
+
+def view_group_identity(data: dict) -> GroupIdentity:
+    """Convierte la identidad MKD en un objeto tipado sin mezclarla con roles de Keycloak."""
+    scopes = data.get("scopes")
+    return GroupIdentity(
+        group_id=text(data.get("group_id")),
+        code=text(data.get("code")),
+        name=text(data.get("name")),
+        company_name=text(data.get("company_name")),
+        scopes=tuple(str(scope) for scope in scopes) if isinstance(scopes, list) else (),
+    )
 
 
 def validate_virtual(form: dict) -> tuple[dict | None, list[str]]:

@@ -7,6 +7,7 @@ import respx
 
 from app.mkd.client import MKDClient, MKDRejected, MKDUnavailable
 from app.mkd import schemas as sc
+from app.mkd.models import Alert, Card, GroupIdentity, Transaction
 
 BASE = "https://banco.test/api/v1"
 
@@ -21,7 +22,7 @@ def test_lista_vacia(settings):
     async def go():
         c = MKDClient(settings)
         with respx.mock(base_url=BASE) as m:
-            token = m.post("/auth/token").respond(200, json={"access_token": "t", "expires_in": 300})
+            m.post("/auth/token").respond(200, json={"access_token": "t", "expires_in": 300})
             m.get("/cards").respond(200, json=[])
             return await c.list_cards()
     assert run(go()) == []
@@ -85,34 +86,37 @@ def test_cliente_llama_a_todas_las_operaciones_publicas(settings):
             card_rows = await c.list_cards()
             card_details = await c.get_card("card-1")
             new_card = await c.create_virtual({"usage_type": "PERMANENT", "limit": "10"})
-            await c.authorize_transaction("card-1", {"amount": "5.00"})
-            await c.revoke("card-1")
-            await c.unblock("card-main", "Motivo")
+            authorized = await c.authorize_transaction("card-1", {"amount": "5.00"})
+            revoked = await c.revoke("card-1")
+            unblock_alert = await c.unblock("card-main", "Motivo")
             transaction_rows = await c.list_transactions(limit=25, offset=0)
             transaction = await c.get_transaction("tx-1")
             alert_rows = await c.list_alerts(limit=25, offset=0)
             details = await c.get_alert("alert-1")
             acknowledged = await c.acknowledge_alert("alert-1")
-            return (identity, card_rows, card_details, new_card, transaction_rows, transaction, alert_rows, details,
-                    acknowledged, (token, me, cards, card, create, auth, revoke, unblock, transactions, tx,
-                                   alerts, alert, ack))
+            return (identity, card_rows, card_details, new_card, authorized, revoked, unblock_alert,
+                    transaction_rows, transaction, alert_rows, details, acknowledged,
+                    token, (me, cards, card, create, auth, revoke, unblock, transactions, tx, alerts, alert, ack))
 
-    identity, card_rows, card_details, new_card, transaction_rows, transaction, alert_rows, details, \
-        acknowledged, routes = run(go())
+    (identity, card_rows, card_details, new_card, authorized, revoked, unblock_alert, transaction_rows,
+     transaction, alert_rows, details, acknowledged, token, routes) = run(go())
 
-    assert identity["group_id"] == "g"
-    assert card_rows == [] and card_details["id"] == "card-1" and new_card["id"] == "new-card"
-    assert transaction_rows == [] and transaction["id"] == "tx-1"
-    assert alert_rows == [] and details["id"] == "alert-1"
-    assert acknowledged["status"] == "ACKNOWLEDGED"
-    assert all(route.called for route in routes)
+    assert isinstance(identity, GroupIdentity) and identity.group_id == "g"
+    assert card_rows == [] and isinstance(card_details, Card) and card_details.id == "card-1"
+    assert isinstance(new_card, Card) and new_card.id == "new-card"
+    assert isinstance(revoked, Card) and isinstance(authorized, Transaction)
+    assert isinstance(unblock_alert, Alert)
+    assert transaction_rows == [] and isinstance(transaction, Transaction) and transaction.id == "tx-1"
+    assert alert_rows == [] and isinstance(details, Alert) and details.id == "alert-1"
+    assert isinstance(acknowledged, Alert) and acknowledged.status == "ACKNOWLEDGED"
+    assert token.called and all(route.called for route in routes)
 
 
 def test_enmascarado_y_datos_ausentes():
     """Se muestran solo los últimos cuatro dígitos y no se inventan datos ausentes."""
     assert sc.mask_card({"number": "4111 1111 1111 1234"}) == "•••• 1234"
     assert sc.mask_card({}) is None
-    assert sc.view_tx({})["amount"] is None  # no se inventan valores
+    assert sc.view_tx({}).amount is None  # no se inventan valores
 
 
 def test_validacion_tarjeta_virtual():
@@ -130,12 +134,24 @@ def test_tarjeta_con_formato_real_de_la_api():
     """Los nombres reales de MKD se traducen al formato usado por la interfaz."""
     v = sc.view_card({"id": "ABC", "type": "VIRTUAL", "status": "USED", "masked_pan": "**** **** **** 2090",
                       "credit_limit": "100.50", "available_limit": "95.50", "is_single_use": True})
-    assert v["masked"] == "•••• 2090" and v["usage"] == "SINGLE_USE" and v["limit"] == "100.50"
-    assert v["available"] == "95.50" and v["id"] == "abc"
+    assert v.masked == "•••• 2090" and v.usage == "SINGLE_USE" and v.limit == "100.50"
+    assert v.available == "95.50" and v.id == "abc"
     main = sc.view_card({"id": "x", "type": "MAIN", "is_single_use": False})
-    assert main["usage_label"] == "No aplica"
+    assert main.usage_label == "No aplica"
+    assert not v.can_revoke and not v.can_authorize and not main.can_request_unblock
+    blocked = sc.view_card({"id": "y", "type": "MAIN", "status": "BLOCKED"})
+    assert blocked.can_request_unblock
     ok, _ = sc.validate_virtual({"usage_type": "SINGLE_USE", "limit": "10", "allowed_mcc": "5411"})
     assert sc.build_virtual_payload(ok)["allowed_mcc"] == "5411"
+
+
+def test_objeto_alerta_indica_si_se_puede_confirmar():
+    """La regla de confirmación queda encapsulada en el objeto y no duplicada en la vista."""
+    opened = sc.view_alert({"id": "a1", "status": "OPEN"})
+    acknowledged = sc.view_alert({"id": "a2", "status": "ACKNOWLEDGED"})
+
+    assert opened.can_acknowledge
+    assert not acknowledged.can_acknowledge
 
 
 def test_validacion_datos_de_autorizacion():

@@ -26,6 +26,9 @@ Navegador --HTTPS--> [nginx/uvicorn TLS] --> App FastAPI --HTTPS--> MKD Fintech 
   paginación, creación/revocación de tarjetas virtuales, simulación de compras, solicitudes de desbloqueo y
   confirmación de alertas. Las operaciones que modifican datos requieren el rol `gestion`, CSRF y confirmación;
   las simulaciones y confirmaciones también usan un nonce de un solo uso.
+- **Objetos de dominio MKD**: las respuestas de la API se convierten en objetos `Card`, `Transaction`, `Alert` y
+  `GroupIdentity` antes de llegar a las rutas. Son inmutables y exponen atributos y reglas propias (por ejemplo,
+  si una tarjeta permite una operación); las plantillas leen esos atributos en lugar de índices de diccionario.
 - **Logout**: `POST /auth/logout` destruye la sesión local y redirige a `end_session_endpoint` de Keycloak
   (SSO global). La aplicación de calidad mantiene su sesión local hasta cerrarla o caducar, salvo que se configure
   back-channel logout en Keycloak (ver abajo).
