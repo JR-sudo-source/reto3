@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% from "_macros.html" import val %}
+{% block title %}Perfil y permisos{% endblock %}
+{% block content %}
+{# Esta pantalla explica qué identidad y permisos ha reconocido el servidor. #}
+<section class="narrow card-box">
+  <h1>Perfil y permisos en Banca DEE</h1>
+  <p class="status-lead">Los roles del cliente <code>banca</code> se asignan en Keycloak según la pertenencia a grupos LDAP y se validan en el servidor en cada petición.</p>
+  <dl class="facts">
+    {# Los permisos se calculan en el servidor desde los roles del token de Keycloak. #}
+    <dt>Usuario</dt><dd>{{ val(user.username) }}</dd>
+    <dt>Nombre</dt><dd>{{ val(user.name) }}</dd>
+    <dt>Correo</dt><dd>{{ val(user.email) }}</dd>
+    <dt>Perfil efectivo</dt><dd><span class="badge {{ 's-open' if can_manage else 's-active' }}">{{ role_name }}</span></dd>
+    <dt>Roles en token</dt><dd class="num">{{ roles|join(', ') if roles else 'Ninguno' }}</dd>
+  </dl>
+  <dl class="facts">
+    <dt>Consultar tarjetas, movimientos y alertas</dt><dd><span class="badge s-active">Permitido</span></dd>
+    <dt>Crear tarjetas virtuales</dt><dd>{% if 'cards:create_virtual' in perms %}<span class="badge s-active">Permitido</span>{% else %}<span class="badge s-revoked">Denegado</span>{% endif %}</dd>
+    <dt>Revocar tarjetas virtuales</dt><dd>{% if 'cards:revoke' in perms %}<span class="badge s-active">Permitido</span>{% else %}<span class="badge s-revoked">Denegado</span>{% endif %}</dd>
+    <dt>Solicitar desbloqueo de tarjeta principal</dt><dd>{% if 'cards:unblock' in perms %}<span class="badge s-active">Permitido</span>{% else %}<span class="badge s-revoked">Denegado</span>{% endif %}</dd>
+    <dt>Simular compra con tarjeta virtual</dt><dd>{% if 'cards:authorize' in perms %}<span class="badge s-active">Permitido</span>{% else %}<span class="badge s-revoked">Denegado</span>{% endif %}</dd>
+    <dt>Confirmar alertas</dt><dd>{% if 'alerts:acknowledge' in perms %}<span class="badge s-active">Permitido</span>{% else %}<span class="badge s-revoked">Denegado</span>{% endif %}</dd>
+    <dt>Bloquear tarjetas</dt><dd><span class="badge s-revoked">No permitido</span></dd>
+  </dl>
+  <h2>Grupo configurado en MKD Fintech</h2>
+  <p class="status-lead">Este grupo procede de las credenciales de servidor y es independiente de los roles de Keycloak.</p>
+  <dl class="facts">
+    <dt>Nombre</dt><dd>{{ val(mkd_identity.name) }}</dd>
+    <dt>Código</dt><dd class="num">{{ val(mkd_identity.code) }}</dd>
+    <dt>Empresa</dt><dd>{{ val(mkd_identity.company_name) }}</dd>
+    <dt>Identificador del grupo</dt><dd class="num">{{ val(mkd_identity.group_id) }}</dd>
+    <dt>Permisos de las credenciales MKD</dt>
+    <dd>{{ mkd_identity.scopes|join(', ') if mkd_identity.scopes else 'Ninguno' }}</dd>
+  </dl>
+  <p class="actions"><a class="btn" href="/cards">Volver a tarjetas</a></p>
+</section>
+{% endblock %}

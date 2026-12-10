@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "_macros.html" import val, badge, card_type %}
+{% block title %}Confirmar{% endblock %}
+{% block content %}
+{# Esta página se muestra antes de enviar una operación que cambia datos en MKD. #}
+<section class="narrow card-box">
+  <h1>{{ label }}</h1>
+  <p class="status-lead">Vas a ejecutar esta operación sobre la tarjeta siguiente. Revisa los datos antes de confirmar.</p>
+  {% if action == 'revoke' %}
+  <div class="flash warn" role="note">Esta acción restringe inmediatamente la operativa de la tarjeta en MKD Fintech.</div>
+  {% endif %}
+  <dl class="facts">
+    <dt>Tipo</dt><dd>{{ card_type(card.type) }}</dd>
+    <dt>Identificador</dt><dd class="num">{{ card.id }}</dd>
+    <dt>Número</dt><dd>{% if card.masked %}<span class="pan">{{ card.masked }}</span>{% else %}{{ val(card.masked) }}{% endif %}</dd>
+    <dt>Estado actual</dt><dd>{{ badge(card.status) }}</dd>
+  </dl>
+  <form method="post" action="/cards/{{ card.id }}/{{ action }}">
+    {# CSRF protege contra formularios ajenos; idem_nonce evita repetir el mismo envío. #}
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <input type="hidden" name="idem_nonce" value="{{ idem_nonce }}">
+    {% if action == 'unblock' %}
+    <label class="field">Motivo de la solicitud
+      <textarea name="reason" rows="3" minlength="3" maxlength="280" required placeholder="Describe brevemente el motivo (3 a 280 caracteres)"></textarea></label>
+    {% endif %}
+    <p class="actions">
+      <button class="btn {{ 'danger' if action == 'revoke' else 'primary' }}" type="submit">Confirmar: {{ label }}</button>
+      <a class="btn" href="/cards">Cancelar</a>
+    </p>
+  </form>
+</section>
+{% endblock %}

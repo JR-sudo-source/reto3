@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+{# Plantilla común para errores y confirmaciones; los botones dependen del contexto recibido. #}
+<section class="narrow card-box">
+  <h1>{{ title }}</h1>
+  <p class="status-lead">{{ message }}</p>
+  <p class="actions">
+    {% if login %}<a class="btn primary" href="/auth/login">Iniciar sesión</a>{% endif %}
+    {% if switch_user %}<a class="btn primary" href="/auth/login?switch=1">Cambiar de usuario</a>{% endif %}
+    {% if retry %}<a class="btn primary" href="{{ retry_url }}">Reintentar</a>{% endif %}
+    {% if user %}<a class="btn" href="/cards">Volver a tarjetas</a>{% endif %}
+  </p>
+</section>
+{% endblock %}

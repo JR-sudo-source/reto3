@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% from "_macros.html" import val, badge, card_type %}
+{% block title %}Tarjetas{% endblock %}
+{% block content %}
+{# Los botones de gestión se muestran solo si el servidor confirmó el rol gestion. #}
+<div class="head">
+  <div class="head-title">
+    <h1>Tarjetas del grupo</h1>
+    <p class="meta">Actualizado el {{ fetched }} · <a href="/cards">Actualizar</a></p>
+  </div>
+  {% if can_manage %}<a class="btn primary" href="/virtual-cards/new">Crear tarjeta virtual</a>{% endif %}
+</div>
+{% if not cards %}
+<p class="empty">MKD Fintech no devuelve ninguna tarjeta para este grupo.</p>
+{% else %}
+{# Resumen y tabla: Jinja recorre la lista que Python obtuvo de MKD. #}
+<section class="stats" aria-label="Resumen de tarjetas">
+  <div class="stat">
+    <span class="stat-label">Total tarjetas</span>
+    <span class="stat-value">{{ cards|length }}</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">Activas</span>
+    <span class="stat-value">{{ cards|selectattr('status', 'equalto', 'ACTIVE')|list|length }}</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">Virtuales</span>
+    <span class="stat-value">{{ cards|selectattr('type', 'equalto', 'VIRTUAL')|list|length }}</span>
+  </div>
+</section>
+<div class="scroll"><table>
+<thead><tr><th>Tipo</th><th>Referencia</th><th>Número</th><th>Estado</th><th>Uso</th><th>Límite</th><th>Disponible</th><th>Caduca</th>{% if can_manage %}<th>Acciones</th>{% endif %}</tr></thead>
+<tbody>
+{% for c in cards %}
+<tr>
+  <td data-label="Tipo">{{ card_type(c.type) }}</td>
+  <td class="num" data-label="Referencia">
+    {% if c.id %}<a href="/cards/{{ c.id }}">{{ c.id[:8] }}</a>{% else %}<span class="na">No disponible</span>{% endif %}
+  </td>
+  <td data-label="Número">{% if c.masked %}<span class="pan">{{ c.masked }}</span>{% else %}{{ val(c.masked) }}{% endif %}</td>
+  <td data-label="Estado">{{ badge(c.status) }}</td>
+  <td data-label="Uso">{{ val(c.usage_label) }}</td>
+  <td class="num" data-label="Límite">{{ val(c.limit) }}</td>
+  <td class="num" data-label="Disponible">{{ val(c.available) }}</td>
+  <td data-label="Caduca">{{ val(c.expires) }}</td>
+  {% if can_manage %}<td data-label="Acciones"><div class="row-actions">
+    {# Las operaciones disponibles dependen del tipo y estado de cada tarjeta. #}
+    <a class="action-link" href="/cards/{{ c.id }}">Ver detalle</a>
+    {% if c.type == 'MAIN' and c.status == 'BLOCKED' %}
+      <a class="action-link" href="/cards/{{ c.id }}/unblock">Solicitar desbloqueo</a>
+    {% elif c.type == 'VIRTUAL' %}
+      {% if c.can_authorize %}<a class="action-link" href="/cards/{{ c.id }}/authorize">Simular compra</a>{% endif %}
+      {% if c.can_revoke %}<a class="action-link danger" href="/cards/{{ c.id }}/revoke">Revocar</a>{% endif %}
+    {% endif %}
+  </div></td>{% endif %}
+</tr>
+{% endfor %}
+</tbody></table></div>
+{% endif %}
+{% endblock %}

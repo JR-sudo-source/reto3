@@ -1,0 +1,1 @@
+"""Paquete principal de Banca DEE: aquí viven la aplicación y sus módulos."""

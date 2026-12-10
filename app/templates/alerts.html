@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% from "_macros.html" import val, badge %}
+{% block title %}Alertas{% endblock %}
+{% block content %}
+{# Permite filtrar alertas y verlas de una página cada vez. #}
+<div class="head">
+  <div class="head-title">
+    <h1>Alertas de seguridad</h1>
+    <p class="meta">Actualizado el {{ fetched }} · <a href="/alerts{% if qs %}?{{ qs }}{% endif %}">Actualizar</a></p>
+  </div>
+</div>
+<form class="filters" method="get" action="/alerts">
+  <label>Estado <select name="status"><option value="">Todos</option>{% for s in statuses %}<option value="{{ s }}" {% if f.status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></label>
+  <label>Severidad <select name="severity"><option value="">Todas</option>{% for s in severities %}<option value="{{ s }}" {% if f.severity == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></label>
+  <button class="btn primary" type="submit">Filtrar</button>
+  {% if qs %}<a class="btn ghost" href="/alerts">Limpiar</a>{% endif %}
+</form>
+{% if not rows %}
+<p class="empty">No hay alertas que coincidan con la consulta.</p>
+{% else %}
+{# Python adapta los campos de MKD antes de que Jinja los dibuje. #}
+<div class="scroll"><table>
+<thead><tr><th>Fecha</th><th>Severidad</th><th>Estado</th><th>Detalle</th><th>Acción</th></tr></thead>
+<tbody>{% for a in rows %}<tr>
+  <td class="num" data-label="Fecha">{{ val(a.date) }}</td>
+  <td data-label="Severidad">{{ badge(a.severity) }}</td>
+  <td data-label="Estado">{{ badge(a.status) }}</td>
+  <td data-label="Detalle">{{ val(a.message) }}</td>
+  <td data-label="Acción">{% if a.id %}<a href="/alerts/{{ a.id }}">Ver alerta</a>{% else %}<span class="na">No disponible</span>{% endif %}</td>
+</tr>{% endfor %}</tbody></table></div>
+{% endif %}
+{% if offset > 0 or more %}
+{# La paginación conserva filtros mediante la cadena qs preparada por Python. #}
+<nav class="pager" aria-label="Paginación">
+  <div>{% if offset > 0 %}<a class="btn" href="/alerts?offset={{ [offset - page, 0]|max }}{% if qs %}&amp;{{ qs }}{% endif %}">Anteriores</a>{% endif %}</div>
+  <span class="pager-info">Mostrando desde alerta {{ offset + 1 }}</span>
+  <div>{% if more %}<a class="btn" href="/alerts?offset={{ offset + page }}{% if qs %}&amp;{{ qs }}{% endif %}">Siguientes</a>{% endif %}</div>
+</nav>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,1 @@
+"""Cliente y traducción de datos de la API externa MKD Fintech."""

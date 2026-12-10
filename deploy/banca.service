@@ -1,0 +1,31 @@
+# Plantilla para systemd: administra el proceso y lo reinicia si falla.
+# Copia a /etc/systemd/system/banca.service y ajusta rutas/usuario; nunca ejecutes la app como root.
+[Unit]
+Description=Aplicación bancaria DEE (FastAPI)
+# Espera a que la red esté disponible antes de iniciar la app.
+After=network-online.target
+
+[Service]
+# Cuenta con permisos reducidos y carpeta de trabajo de la aplicación.
+User=banca
+WorkingDirectory=/opt/banca-mkd
+# Carga configuración local; este archivo privado no debe estar en Git.
+EnvironmentFile=/opt/banca-mkd/.env
+# Escucha solo en el equipo local; Nginx atiende conexiones HTTPS externas.
+Environment=HOST=127.0.0.1 PORT=8443 BEHIND_PROXY=127.0.0.1
+ExecStart=/opt/banca-mkd/scripts/run.sh
+# Vuelve a iniciar el proceso si termina inesperadamente.
+Restart=on-failure
+# Limita permisos del proceso para reducir daños accidentales.
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/banca-mkd/data /opt/banca-mkd/logs
+PrivateTmp=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+# Permite que systemd lo inicie al arrancar el servidor.
+WantedBy=multi-user.target

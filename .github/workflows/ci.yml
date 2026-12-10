@@ -1,0 +1,23 @@
+# GitHub Actions ejecuta estas comprobaciones al subir cambios o abrir una pull request.
+name: CI
+
+# Una ejecución para cada cambio publicado o propuesta de integración.
+on:
+  push:
+  pull_request:
+
+jobs:
+  # Prueba la aplicación y revisa vulnerabilidades conocidas en código y dependencias.
+  test-and-security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          # Versión de Python utilizada en las pruebas automáticas.
+          python-version: "3.12"
+      # Instala herramientas de prueba, análisis estático y auditoría de paquetes.
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -v
+      - run: bandit -r app
+      - run: pip-audit -r requirements.txt

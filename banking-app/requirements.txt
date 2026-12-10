@@ -1,9 +1,0 @@
-fastapi
-uvicorn[standard]
-authlib
-httpx
-itsdangerous
-jinja2
-pydantic-settings
-python-multipart
-pytest

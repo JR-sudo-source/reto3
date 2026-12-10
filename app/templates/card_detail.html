@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "_macros.html" import val, badge, card_type %}
+{% block title %}Detalle de tarjeta{% endblock %}
+{% block content %}
+{# La vista enseña también las restricciones y fechas que no caben en la tabla. #}
+<section class="narrow card-box">
+  <h1>Detalle de tarjeta</h1>
+  <dl class="facts">
+    <dt>Tipo</dt><dd>{{ card_type(card.type) }}</dd>
+    <dt>Número</dt><dd>{% if card.masked %}<span class="pan">{{ card.masked }}</span>{% else %}{{ val(card.masked) }}{% endif %}</dd>
+    <dt>Identificador</dt><dd class="num">{{ val(card.id) }}</dd>
+    <dt>Estado</dt><dd>{{ badge(card.status) }}</dd>
+    <dt>Límite</dt><dd class="num">{{ val(card.limit) }}</dd>
+    <dt>Disponible</dt><dd class="num">{{ val(card.available) }}</dd>
+    <dt>Uso</dt><dd>{{ val(card.usage_label) }}</dd>
+    <dt>Caduca</dt><dd>{{ val(card.expires) }}</dd>
+    <dt>MCC permitido</dt><dd>{{ val(card.allowed_mcc) }}</dd>
+    <dt>Comercio permitido</dt><dd>{{ val(card.restriction) }}</dd>
+    <dt>Último uso</dt><dd>{{ val(card.last_used) }}</dd>
+    <dt>Creada</dt><dd>{{ val(card.created) }}</dd>
+    <dt>Actualizada</dt><dd>{{ val(card.updated) }}</dd>
+  </dl>
+  {% if can_manage %}
+  <p class="actions">
+    {% if card.can_authorize %}
+      <a class="btn primary" href="/cards/{{ card.id }}/authorize">Simular compra</a>
+    {% endif %}
+    {% if card.can_revoke %}
+      <a class="btn danger" href="/cards/{{ card.id }}/revoke">Revocar tarjeta</a>
+    {% elif card.can_request_unblock %}
+      <a class="btn" href="/cards/{{ card.id }}/unblock">Solicitar desbloqueo</a>
+    {% endif %}
+  </p>
+  {% endif %}
+  <p class="actions"><a class="btn" href="/cards">Volver a tarjetas</a></p>
+</section>
+{% endblock %}

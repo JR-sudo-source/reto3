@@ -1,5 +1,6 @@
-# Estructura base. Ajusta el DN a tu dominio. Las contraseñas de usuarios de
-# prueba NO van aquí: cárgalas con un script que las lea de variables.
+# LDIF (formato de intercambio de directorios) para crear las carpetas de LDAP.
+# Ajusta el DN al dominio de tu organización; aquí no se guardan contraseñas.
+# ou=people contendrá cuentas; ou=groups contendrá los grupos de acceso.
 dn: ou=people,dc=dee-aed,dc=lab
 objectClass: organizationalUnit
 ou: people

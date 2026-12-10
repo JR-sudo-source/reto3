@@ -1,28 +1,15 @@
-# Secretos y entorno
+# Variables privadas: cada entorno debe crear su propio .env.
 .env
-*.env
-!.env.example
-secrets/
-*.key
+# Claves y certificados de laboratorio, que no deben publicarse.
 *.pem
-*.p12
-*.jks
-!infra/certs/README.md
-
-# Material original del reto (contiene credenciales: NO subir)
-qualityhub.zip
-*.sql
-admin.txt
-wp-config.php
-
-# Python
+*.key
+*.crt
+*.srl
+certs/
+# Bases locales de sesión y logs; pueden contener datos operativos.
+data/*.sqlite3*
+logs/*.log
+# Archivos que Python y las herramientas de pruebas pueden regenerar.
 __pycache__/
-*.pyc
 .venv/
 .pytest_cache/
-htmlcov/
-
-# Logs y datos locales
-*.log
-data/
-volumes/
